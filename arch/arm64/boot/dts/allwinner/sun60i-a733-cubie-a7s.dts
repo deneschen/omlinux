@@ -854,7 +854,7 @@
 };
 
 &cpul_target {
-	temperature = <60000>;
+	temperature = <75000>;
 	hysteresis = <2000>;
 };
 
@@ -881,7 +881,7 @@
 };
 
 &cpub_target {
-	temperature = <60000>;
+	temperature = <75000>;
 	hysteresis = <2000>;
 };
 
