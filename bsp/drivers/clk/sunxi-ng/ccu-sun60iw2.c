@@ -34,6 +34,7 @@
 #define PLL_AUDIO0_PAT1_SDM_EN				1
 #define PLL_AUDIO0_PAT1_PI_EN_OFFSET			31
 #define PLL_AUDIO0_PAT1_SDM_EN_OFFSET			27
+#define SUN60IW2_PLL_VIDEO_FREF_SEL_REFPLL		BIT(24)
 
 #define SUN60IW2_PLL_REF_CTRL_REG   0x0000
 static struct ccu_nm pll_ref_clk = {
@@ -2831,14 +2832,35 @@ static const struct sunxi_ccu_desc sun60iw2_ccu_desc = {
 	.num_resets	= ARRAY_SIZE(sun60iw2_ccu_resets),
 };
 
+static const u32 sun60iw2_video_pll_regs[] = {
+	SUN60IW2_PLL_VIDEO0_CTRL_REG,
+	SUN60IW2_PLL_VIDEO1_CTRL_REG,
+	SUN60IW2_PLL_VIDEO2_CTRL_REG,
+};
+
 static int sun60iw2_ccu_really_probe(struct device_node *node)
 {
 	int ret;
 	void __iomem *reg;
+	unsigned int i;
+	u32 val;
 
 	reg = of_iomap(node, 0);
 	if (IS_ERR(reg))
 		return PTR_ERR(reg);
+
+	/*
+	 * Match the declared pll-ref parent before registering the clocks.
+	 * Bootloaders can leave the video PLLs on HOSC (26 MHz), rather than
+	 * pll-ref (24 MHz), making display clocks run 26/24 too fast.
+	 * Preserve the existing enables, factors and all other control bits.
+	 */
+	for (i = 0; i < ARRAY_SIZE(sun60iw2_video_pll_regs); i++) {
+		val = readl(reg + sun60iw2_video_pll_regs[i]);
+		if (!(val & SUN60IW2_PLL_VIDEO_FREF_SEL_REFPLL))
+			writel(val | SUN60IW2_PLL_VIDEO_FREF_SEL_REFPLL,
+			       reg + sun60iw2_video_pll_regs[i]);
+	}
 
 	/* Pat1 is set due to multiple clock schemes.
 	 * fraction pi enable.

@@ -1771,7 +1771,7 @@ PVRSRV_ERROR RGXCreateFreeList(CONNECTION_DATA			*psConnection,
 {
 	PVRSRV_ERROR       eError;
 	RGXFWIF_FREELIST   *psFWFreeList;
-	RGXFWIF_FREELIST   sFWFreeList = {{0}};
+	RGXFWIF_FREELIST   sFWFreeList = {0};
 	DEVMEM_MEMDESC     *psFWFreelistMemDesc;
 	RGX_FREELIST       *psFreeList;
 	PVRSRV_RGXDEV_INFO *psDevInfo = psDeviceNode->pvDevice;

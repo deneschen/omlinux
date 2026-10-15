@@ -1418,9 +1418,9 @@ s32 trilinear_set_video_timings(struct sunxi_edp_hw_desc *edp_hw,
 	TR_WRITE(edp_hw, TR_SRC0_MAIN_STREAM_VRES, timings->y_res);
 	TR_WRITE(edp_hw, TR_SRC0_MAIN_STREAM_VSTART, timings->ver_sync_time + timings->ver_back_porch);
 
-	/* set timings poloarity*/
-	TR_SET_BITS(edp_hw, TR_SRC0_MAIN_STREAM_POLAR, 0, 1, timings->hor_sync_polarity);
-	TR_SET_BITS(edp_hw, TR_SRC0_MAIN_STREAM_POLAR, 1, 1, timings->ver_sync_polarity);
+	/* MSA polarity bits are active-low; timing polarity uses 1 for positive. */
+	TR_SET_BITS(edp_hw, TR_SRC0_MAIN_STREAM_POLAR, 0, 1, !timings->hor_sync_polarity);
+	TR_SET_BITS(edp_hw, TR_SRC0_MAIN_STREAM_POLAR, 1, 1, !timings->ver_sync_polarity);
 
 	return RET_OK;
 }

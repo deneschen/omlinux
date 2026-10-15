@@ -14,6 +14,7 @@
 #include <linux/clk.h>
 #include <linux/cdev.h>
 #include <linux/types.h>
+#include <linux/smp.h>
 #include <linux/module.h>
 #include <linux/of_irq.h>
 #include <linux/of_address.h>
@@ -131,6 +132,7 @@ struct sunxi_drm_edp {
 
 	bool hpd_state;
 	bool hpd_state_now;
+	bool sink_ready;
 	bool dpcd_parsed;
 	bool use_dpcd;
 	/*FIXME:TODO: optimize relate code*/
@@ -489,9 +491,13 @@ static void edp_hotplugin_proc(struct sunxi_drm_edp *drm_edp)
 {
 	struct sunxi_edp_output_desc *desc = drm_edp->desc;
 
+	/* Reprobe must hide old capabilities until this callback completes. */
+	smp_store_release(&drm_edp->sink_ready, false);
 	if (desc->plugin)
 		desc->plugin(drm_edp);
 
+	/* Raw HPD can precede capability parsing; notify KMS only after it finishes. */
+	smp_store_release(&drm_edp->sink_ready, true);
 	drm_kms_helper_hotplug_event(drm_edp->sdrm.drm_dev);
 }
 
@@ -499,6 +505,8 @@ static void edp_hotplugout_proc(struct sunxi_drm_edp *drm_edp)
 {
 	struct sunxi_edp_output_desc *desc = drm_edp->desc;
 
+	/* Stop connector probes before invalidating cached sink data. */
+	smp_store_release(&drm_edp->sink_ready, false);
 	if (desc->plugout)
 		desc->plugout(drm_edp);
 
@@ -3284,6 +3292,8 @@ void sunxi_edp_smooth_display_process(struct sunxi_drm_edp *drm_edp)
 	struct edid *edid = NULL;
 	int ret;
 
+	/* Do not expose bootloader handoff data while refreshing it. */
+	smp_store_release(&drm_edp->sink_ready, false);
 	/* update edid and dpcd for connector_get_modes during smooth display */
 	//drm_edp->is_enabled = true;
 	drm_edp->hpd_state = true;
@@ -3308,6 +3318,8 @@ void sunxi_edp_smooth_display_process(struct sunxi_drm_edp *drm_edp)
 			edp_edid_put(drm_edp->edp_core.edid);
 		drm_edp->edp_core.edid = edid;
 	}
+	/* Pair with connector detect's acquire after the complete handoff. */
+	smp_store_release(&drm_edp->sink_ready, true);
 }
 
 int edp_parse_dts(struct device *dev)
@@ -3630,8 +3642,10 @@ drm_edp_connector_detect(struct drm_connector *connector, bool force)
 		return drm_edp->hpd_state ? connector_status_connected :
 					connector_status_disconnected;
 	else
-		return drm_edp->hpd_state_now ? connector_status_connected :
-					connector_status_disconnected;
+		/* Pair with readiness publication after capability processing. */
+		return (READ_ONCE(drm_edp->hpd_state_now) &&
+			 smp_load_acquire(&drm_edp->sink_ready)) ?
+			connector_status_connected : connector_status_disconnected;
 }
 
 
@@ -4609,6 +4623,8 @@ s32 drm_dp_output_runtime_suspend(struct sunxi_drm_edp *drm_edp)
 {
 	s32 ret = 0;
 
+	/* Hide sink data before powering down the AUX/PHY path. */
+	smp_store_release(&drm_edp->sink_ready, false);
 	edp_phy_enable(drm_edp, false);
 	edp_phy_exit(drm_edp);
 
@@ -4643,6 +4659,8 @@ s32 drm_dp_output_runtime_resume(struct sunxi_drm_edp *drm_edp)
 	struct sunxi_edp_hw_desc *edp_hw = &drm_edp->edp_hw;
 	s32 ret;
 
+	/* Resume must probe the sink again before publishing it. */
+	smp_store_release(&drm_edp->sink_ready, false);
 	pm_runtime_get_sync(drm_edp->dev);
 
 	edp_core = &drm_edp->edp_core;
@@ -4725,6 +4743,8 @@ void drm_dp_output_soft_reset(struct sunxi_drm_edp *drm_edp)
 	struct sunxi_edp_hw_desc *edp_hw = &drm_edp->edp_hw;
 	s32 ret;
 
+	/* A controller reset invalidates the cached sink/link configuration. */
+	smp_store_release(&drm_edp->sink_ready, false);
 	/* when use as DP, it is not need to judge if dp enabled,
 	 * because the resource is alread enabled in probe procedure
 	 */
