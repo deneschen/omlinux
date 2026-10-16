@@ -247,12 +247,13 @@ static int ddr_clock_probe(struct platform_device *pdev)
 	if (ret) {
 		ret = of_property_read_u32(dram_np, "dram_para00", &ddrclk->dram_clk);
 		if (ret) {
-			sunxi_err(&pdev->dev, "failed to find dram_clk\n");
+			/* U-Boot did not export dram_para: no DRAM DVFS, DRAM stays at boot rate. */
+			sunxi_info(&pdev->dev, "no dram_para in /dram, DRAM DVFS disabled\n");
 			return -ENODEV;
 		}
 	}
 
-	sunxi_err(NULL, "dram_clk:%d\n", ddrclk->dram_clk);
+	sunxi_info(NULL, "dram_clk:%d\n", ddrclk->dram_clk);
 
 	ret = of_property_read_u32(dram_np, "dram_para[24]", &ddrclk->dram_div);
 	if (ret) {

@@ -1616,6 +1616,14 @@ static bool _opp_supported_by_regulators(struct dev_pm_opp *opp,
 	for (i = 0; i < opp_table->regulator_count; i++) {
 		reg = opp_table->regulators[i];
 
+		/*
+		 * Shared vendor VF tables (e.g. sun60iw2p1-cpu-vf.dtsi) mark OPPs
+		 * that are invalid for the selected crystal/VF bin with a 0 uV
+		 * voltage. Such OPPs are expected to be unavailable; skip the noise.
+		 */
+		if (!opp->supplies[i].u_volt_min && !opp->supplies[i].u_volt_max)
+			return false;
+
 		if (!regulator_is_supported_voltage(reg,
 					opp->supplies[i].u_volt_min,
 					opp->supplies[i].u_volt_max)) {
@@ -1730,8 +1738,14 @@ int _opp_add(struct device *dev, struct dev_pm_opp *new_opp,
 
 	if (!_opp_supported_by_regulators(new_opp, opp_table)) {
 		new_opp->available = false;
-		dev_warn(dev, "%s: OPP not supported by regulators (%lu)\n",
-			 __func__, new_opp->rate);
+		if (opp_table->regulator_count > 0 &&
+		    !new_opp->supplies[0].u_volt_min &&
+		    !new_opp->supplies[0].u_volt_max)
+			dev_dbg(dev, "%s: OPP has 0 uV for this VF bin, disabled (%lu)\n",
+				__func__, new_opp->rate);
+		else
+			dev_warn(dev, "%s: OPP not supported by regulators (%lu)\n",
+				 __func__, new_opp->rate);
 	}
 
 	/* required-opps not fully initialized yet */

@@ -1876,7 +1876,8 @@ sunxi_iommu_prepare_masater(struct sunxi_iommu_master_dev *master_dev,
 	master_dev->dev->of_node = child;
 	ret = dev_pm_domain_attach(master_dev->dev, 0);
 	if (ret) {
-		dev_err(master_dev->dev, "attach fail:%d\n", ret);
+		if (ret != -EPROBE_DEFER)
+			dev_err(master_dev->dev, "attach fail:%d\n", ret);
 		goto err_dev;
 	}
 	ret = pm_runtime_set_active(master_dev->dev);
@@ -1991,10 +1992,8 @@ static int sunxi_iommu_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	ret = sunxi_iommu_probe_distribute_masters(dev, sunxi_iommu);
-	if (ret) {
-		dev_err(dev, "master probe failed with %d\n", ret);
-		return ret;
-	}
+	if (ret)
+		return dev_err_probe(dev, ret, "master probe failed\n");
 
 	iopte_cache = sunxi_pgtable_alloc_pte_cache();
 	if (!iopte_cache) {

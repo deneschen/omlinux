@@ -245,18 +245,11 @@
 	"", "", "", "",
 	"", "", "", "";
 
-	uart0_pins_active: uart0_pins@0 {
-		pins = "", "";
-		function = "uart0";
-		drive-strength = <10>;
-	};
-
-	uart0_pins_sleep: uart0_pins@1 {
-		pins = "", "";
-		function = "gpio_in";
-		drive-strength = <10>;
-	};
-
+	/*
+	 * UART0 is the boot0/BL31/console port; boot0 already muxes it, and the
+	 * vendor placeholder ("pins = "", "";") made pinctrl log "unknown pin"
+	 * four times per boot.
+	 */
 	uart1_pins_active: uart1_pins@0 {
 		pins = "PG6", "PG7", "PG8", "PG9";
 		function = "uart1";
@@ -293,18 +286,7 @@
 		drive-strength = <10>;
 	};
 
-	uart5_pins_active: uart5_pins@0 {
-		pins = "", "";
-		function = "uart5";
-		drive-strength = <10>;
-	};
-
-	uart5_pins_sleep: uart5_pins@1 {
-		pins = "", "";
-		function = "io_disabled";
-		drive-strength = <10>;
-	};
-
+	/* UART5 is disabled on this board; its vendor pin group was empty. */
 	uart6_pins_active: uart6_pins@0 {
 		pins = "PI6", "PI7";
 		function = "uart6";
@@ -773,9 +755,6 @@
 };
 
 &uart0 {
-	pinctrl-names = "default", "sleep";
-	pinctrl-0 = <&uart0_pins_active>;
-	pinctrl-1 = <&uart0_pins_sleep>;
 	status = "okay";
 };
 
@@ -794,9 +773,6 @@
 };
 
 &uart5 {
-	pinctrl-names = "default", "sleep";
-	pinctrl-0 = <&uart5_pins_active>;
-	pinctrl-1 = <&uart5_pins_sleep>;
 	status = "disabled";
 };
 
@@ -956,6 +932,8 @@
 
 &sdc0 {
 	bus-width = <4>;
+	/* microSD slot has no write-protect switch */
+	disable-wp;
 	cd-gpios = <&pio PF 6 (GPIO_ACTIVE_HIGH | GPIO_PULL_DOWN)>;
 	/*non-removable;*/
 	/*broken-cd;*/
@@ -1308,6 +1286,12 @@
 			pmu_powkey_on_time = <1000>;
 			wakeup_rising;
 			wakeup_falling;
+		};
+
+		/* Not used on this board; a disabled node lets mfd-core skip the cell quietly. */
+		axp8191_temp_ctrl: temp-ctrl {
+			compatible = "x-powers,axp8191-temp-ctrl";
+			status = "disabled";
 		};
 
 		regulator0: regulators@0 {
@@ -1714,13 +1698,53 @@
 			compatible = "xpower-vregulator,eldo6";
 			eldo6-supply = <&reg_eldo6>;
 		};
+		virtual-bldo1 {
+			compatible = "xpower-vregulator,bldo1";
+			bldo1-supply = <&reg_bldo1>;
+		};
+		virtual-bldo2 {
+			compatible = "xpower-vregulator,bldo2";
+			bldo2-supply = <&reg_bldo2>;
+		};
+		virtual-bldo3 {
+			compatible = "xpower-vregulator,bldo3";
+			bldo3-supply = <&reg_bldo3>;
+		};
+		virtual-bldo4 {
+			compatible = "xpower-vregulator,bldo4";
+			bldo4-supply = <&reg_bldo4>;
+		};
+		virtual-bldo5 {
+			compatible = "xpower-vregulator,bldo5";
+			bldo5-supply = <&reg_bldo5>;
+		};
+		virtual-cldo1 {
+			compatible = "xpower-vregulator,cldo1";
+			cldo1-supply = <&reg_cldo1>;
+		};
+		virtual-cldo2 {
+			compatible = "xpower-vregulator,cldo2";
+			cldo2-supply = <&reg_cldo2>;
+		};
+		virtual-cldo3 {
+			compatible = "xpower-vregulator,cldo3";
+			cldo3-supply = <&reg_cldo3>;
+		};
+		virtual-cldo4 {
+			compatible = "xpower-vregulator,cldo4";
+			cldo4-supply = <&reg_cldo4>;
+		};
+		virtual-cldo5 {
+			compatible = "xpower-vregulator,cldo5";
+			cldo5-supply = <&reg_cldo5>;
+		};
 		virtual-dc1sw1 {
 			compatible = "xpower-vregulator,dc1sw1";
-			dc1sw-supply = <&reg_dc1sw1>;
+			dc1sw1-supply = <&reg_dc1sw1>;
 		};
 		virtual-dc1sw2 {
 			compatible = "xpower-vregulator,dc1sw2";
-			dc1sw-supply = <&reg_dc1sw2>;
+			dc1sw2-supply = <&reg_dc1sw2>;
 		};
 	};
 };
@@ -1897,6 +1921,10 @@
 
 &npu {
 	npu-supply = <&reg_dcdc2>;
+	/* 0 = leave the NPU rail voltage to the bootloader (vendor default).
+	 * The property must be present, otherwise the driver logs
+	 * "Get NPU Regulator Control FAIL!" at every boot. */
+	npu-setvol = <0>;
 	status = "okay";
 };
 
@@ -1906,6 +1934,56 @@
 	type_addr_bt   = <0x0>;
 	type_addr_eth  = <0x0>;
 	status         = "okay";
+};
+
+/*
+ * The sunxi power-domain test driver only exists to toggle power domains
+ * during bring-up validation.  On this board two of the domains fail to
+ * probe (GPU power domains return -110) and the rest log a "runtime_suspend
+ * disable clock" warning, so disable the whole set.
+ */
+&pd_vi_test {
+	status = "disabled";
+};
+
+&pd_ve_dec_test {
+	status = "disabled";
+};
+
+&pd_ve_enc_test {
+	status = "disabled";
+};
+
+&pd_npu_test {
+	status = "disabled";
+};
+
+&pd_gpu_top_test {
+	status = "disabled";
+};
+
+&pd_gpu_core_test {
+	status = "disabled";
+};
+
+&pd_pcie_test {
+	status = "disabled";
+};
+
+&pd_usb2_test {
+	status = "disabled";
+};
+
+&pd_de_sys_test {
+	status = "disabled";
+};
+
+&pd_vo_test {
+	status = "disabled";
+};
+
+&pd_vo1_test {
+	status = "disabled";
 };
 
 &i2s3_plat {
@@ -1923,6 +2001,9 @@
 
 	tx-hub-en;
 	rx-sync-en;
+	/* Present so the driver stops warning; values equal its defaults. */
+	clk-keep = <0>;
+	clk-en-post-delay = <0>;
 	/* av:  */
 	/* av not need dai-type */
 	status		= "okay";
@@ -1938,6 +2019,8 @@
 	soundcard-mach,slot-width	= <32>;
 	soundcard-mach,playback-only;
 	soundcard-mach,name = "allwinner-edp";
+	/* I2S format: one BCLK data delay, equal to the driver default. */
+	data-late = <1>;
 	status		= "okay";
 	i2s3_cpu: soundcard-mach,cpu {
 		sound-dai = <&i2s3_plat>;
@@ -1990,6 +2073,10 @@
 	channel0_compare_higdata = <1200000>;
 	channel1_compare_lowdata = <460000>;
 	channel1_compare_higdata = <1200000>;
+	/* Without these two the driver warns at probe; both values match the
+	 * driver defaults (50 kHz sampling, no key-ADC channel). */
+	gpadc_sample_rate = <50000>;
+	keyadc-select = <0>;
 	status = "okay";
 };
 
@@ -2002,9 +2089,31 @@
 
 &gpu  {
 	gpu-supply = <&reg_dcdc4>;
+	/* 600 MHz matches the driver's built-in default; stating it here
+	 * removes the "default clk_rate is NOT set in DTS" message. */
+	clk_rate = <600000000>;
 };
 
 &sid {
 	sid-supply = <&reg_dldo1>;
 	voltage = <1800>;
+};
+
+/* Camera IO rails as in the official Cubie A7S board.dts (vcc-pe/pk/mcsi = BLDO1 1.8V). */
+&vind0 {
+	vind_mclkpin-supply = <&reg_bldo1>;
+	vind_mclkpin_vol = <1800000>;
+	vind_mcsipin-supply = <&reg_bldo1>;
+	vind_mcsipin_vol = <1800000>;
+	vind_mipipin-supply = <&reg_bldo1>;
+	vind_mipipin_vol = <1800000>;
+};
+
+/* Virtual VIPP16/17 have no IRQ on A733; official board.dts disables them. */
+&scaler40 {
+	status = "disabled";
+};
+
+&scaler50 {
+	status = "disabled";
 };

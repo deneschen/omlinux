@@ -1030,7 +1030,7 @@ static int __init panel_dsi_init(void)
 {
 	int err;
 
-	DRM_WARN("[DSI-PANEL] panel_dsi_init start\n");
+	DRM_DEBUG_DRIVER("[DSI-PANEL] panel_dsi_init start\n");
 	err = platform_driver_register(&panel_simple_platform_driver);
 	if (err < 0)
 		return err;
@@ -1040,7 +1040,7 @@ static int __init panel_dsi_init(void)
 		DRM_WARN("[DSI-PANEL] dsi driver regsiter fail\n");
 		return err;
 	}
-	DRM_WARN("[DSI-PANEL] dsi driver regsiter finsh\n");
+	DRM_DEBUG_DRIVER("[DSI-PANEL] dsi driver register finish\n");
 
 	return 0;
 }

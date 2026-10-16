@@ -1850,10 +1850,7 @@ void rwnx_custregd(struct rwnx_hw *rwnx_hw, struct wiphy *wiphy)
     }
 #endif
     else{
-        wiphy_err(wiphy,"\n"
-                  "*******************************************************\n"
-                  "** CAUTION: USING PERMISSIVE CUSTOM REGULATORY RULES **\n"
-                  "*******************************************************\n");
+        wiphy_info(wiphy, "using permissive custom regulatory rules\n");
     }
      rtnl_unlock();
 #endif

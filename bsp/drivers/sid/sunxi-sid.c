@@ -1114,7 +1114,7 @@ static int sunxi_efuse_init(void)
 		ret = of_address_to_resource(dev_node, 0, &efuse_ram_res);
 	}
 
-	pr_err("efuse init success!\n");
+	pr_info("efuse init success!\n");
 	return 0;
 }
 

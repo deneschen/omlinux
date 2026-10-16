@@ -672,6 +672,16 @@ int sunxi_pcie_host_speed_change(struct sunxi_pcie *pci, int gen)
 	val |= gen;
 	sunxi_pcie_writel_dbi(pci, LINK_CONTROL2_LINK_STATUS2, val);
 
+	/*
+	 * The target speed above also applies to later link training. A directed
+	 * speed change needs a trained link; with an empty slot it can only time out.
+	 */
+	if (!sunxi_pcie_host_is_link_up(&pci->pp)) {
+		sunxi_debug(pci->dev, "no PCIe link, skip speed change to Gen%d\n", gen);
+		sunxi_pcie_dbi_ro_wr_dis(pci);
+		return 0;
+	}
+
 	val = sunxi_pcie_readl_dbi(pci, PCIE_LINK_WIDTH_SPEED_CONTROL);
 	val &= ~PORT_LOGIC_SPEED_CHANGE;
 	sunxi_pcie_writel_dbi(pci, PCIE_LINK_WIDTH_SPEED_CONTROL, val);

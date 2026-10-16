@@ -450,8 +450,28 @@ struct snd_soc_component_driver sunxi_soc_platform = {
 
 int sunxi_adpt_register_component(struct device *dev)
 {
+	struct snd_soc_component *component;
+	int ret;
+
 	SND_LOG_DEBUG("\n");
-	return snd_soc_register_component(dev, &sunxi_soc_platform, NULL, 0);
+
+	/*
+	 * The DAI driver registers a component on the same device. Give the
+	 * DMA component a debugfs prefix (as soc-generic-dmaengine-pcm does)
+	 * so both get distinct debugfs directories.
+	 */
+	component = devm_kzalloc(dev, sizeof(*component), GFP_KERNEL);
+	if (!component)
+		return -ENOMEM;
+
+	ret = snd_soc_component_initialize(component, &sunxi_soc_platform, dev);
+	if (ret < 0)
+		return ret;
+
+#ifdef CONFIG_DEBUG_FS
+	component->debugfs_prefix = "dma";
+#endif
+	return snd_soc_add_component(component, NULL, 0);
 }
 
 void sunxi_adpt_unregister_component(struct device *dev)

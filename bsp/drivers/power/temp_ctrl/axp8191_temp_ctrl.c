@@ -173,7 +173,7 @@ static int axp8191_temp_ctrl_probe(struct platform_device *pdev)
 	struct device_node *node = pdev->dev.of_node;
 
 	if (!of_device_is_available(node)) {
-		PMIC_ERR("axp8191-temp-ctrl device is not configed\n");
+		PMIC_DEV_DEBUG(&pdev->dev, "axp8191-temp-ctrl device is not configed\n");
 		return -ENODEV;
 	}
 

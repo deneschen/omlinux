@@ -595,7 +595,7 @@ s32 trilinear_aux_read(struct sunxi_edp_hw_desc *edp_hw,
 		}
 
 		if (ret != RET_OK) {
-			EDP_ERR("%s retry 7 timies but still %s, request(addr:0x%x len:16)\n",
+			EDP_LOW_DBG("%s retry 7 times but still %s, request(addr:0x%x len:16)\n",
 			    __func__, aux_fail_reason_str[RET_OP(ret)], (addr + j * block));
 
 			return ret;
@@ -642,7 +642,7 @@ s32 trilinear_aux_write(struct sunxi_edp_hw_desc *edp_hw,
 		}
 
 		if (ret != RET_OK) {
-			EDP_ERR("%s retry 7 timies but still %s, request(addr:0x%x len:16)\n",
+			EDP_LOW_DBG("%s retry 7 times but still %s, request(addr:0x%x len:16)\n",
 			    __func__, aux_fail_reason_str[RET_OP(ret)], (addr + j * block));
 
 			return ret;
@@ -721,7 +721,7 @@ s32 trilinear_aux_i2c_read(struct sunxi_edp_hw_desc *edp_hw,
 		}
 
 		if (ret != RET_OK) {
-			EDP_ERR("%s retry 7 timies but still %s, request(i2c_addr:0x%x addr:0x%x len:16)\n",
+			EDP_LOW_DBG("%s retry 7 times but still %s, request(i2c_addr:0x%x addr:0x%x len:16)\n",
 			    __func__, aux_fail_reason_str[RET_OP(ret)], i2c_addr, (addr + j * block));
 
 			return ret;
@@ -807,7 +807,7 @@ s32 trilinear_aux_i2c_write(struct sunxi_edp_hw_desc *edp_hw,
 		}
 
 		if (ret != RET_OK) {
-			EDP_ERR("%s retry 7 timies but still %s, request(i2c_addr:0x%x addr:0x%x len:16)\n",
+			EDP_LOW_DBG("%s retry 7 times but still %s, request(i2c_addr:0x%x addr:0x%x len:16)\n",
 			    __func__, aux_fail_reason_str[RET_OP(ret)], i2c_addr, (addr + j * block));
 
 			return ret;

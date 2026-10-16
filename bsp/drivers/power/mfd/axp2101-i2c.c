@@ -17,6 +17,7 @@
  * published by the Free Software Foundation.
  */
 
+#include <linux/dma-mapping.h>
 #include "sunxi-power-mfd.h"
 #include "axp2101.h"
 
@@ -36,6 +37,15 @@ static int axp20x_i2c_probe(struct i2c_client *i2c)
 
 	axp20x->dev = &i2c->dev;
 	axp20x->irq = i2c->irq;
+	/*
+	 * The MFD cells (pek, virtual regulator consumers, ...) inherit the
+	 * parent DMA mask. The I2C client has none, so of_dma_configure() warns
+	 * "DMA mask not set" for every cell. No cell does DMA; a 32-bit mask
+	 * only silences the warning.
+	 */
+	i2c->dev.coherent_dma_mask = DMA_BIT_MASK(32);
+	if (!i2c->dev.dma_mask)
+		i2c->dev.dma_mask = &i2c->dev.coherent_dma_mask;
 	dev_set_drvdata(axp20x->dev, axp20x);
 
 	ret = axp20x_match_device(axp20x);

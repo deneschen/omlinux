@@ -431,9 +431,12 @@ static int sunxi_pcie_plat_power_on(struct sunxi_pcie *pci)
 	int ret = 0;
 
 	if (!IS_ERR(pci->pcie3v3)) {
-		ret = regulator_set_voltage(pci->pcie3v3, 3300000, 3300000);
-		if (ret)
-			sunxi_warn(dev, "failed to set regulator voltage\n");
+		/* Fixed rails and switches (e.g. AXP dc1sw) cannot change voltage. */
+		if (regulator_count_voltages(pci->pcie3v3) > 1) {
+			ret = regulator_set_voltage(pci->pcie3v3, 3300000, 3300000);
+			if (ret)
+				sunxi_warn(dev, "failed to set regulator voltage\n");
+		}
 
 		ret = regulator_enable(pci->pcie3v3);
 		if (ret)
@@ -441,9 +444,11 @@ static int sunxi_pcie_plat_power_on(struct sunxi_pcie *pci)
 	}
 
 	if (!IS_ERR(pci->pcie1v8)) {
-		ret = regulator_set_voltage(pci->pcie1v8, 1800000, 1800000);
-		if (ret)
-			sunxi_warn(dev, "failed to set regulator voltage\n");
+		if (regulator_count_voltages(pci->pcie1v8) > 1) {
+			ret = regulator_set_voltage(pci->pcie1v8, 1800000, 1800000);
+			if (ret)
+				sunxi_warn(dev, "failed to set regulator voltage\n");
+		}
 
 		ret = regulator_enable(pci->pcie1v8);
 		if (ret)

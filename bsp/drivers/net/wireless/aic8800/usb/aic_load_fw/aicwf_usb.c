@@ -1633,7 +1633,8 @@ static int aicwf_usb_probe(struct usb_interface *intf, const struct usb_device_i
 	    id->idProduct == USB_DEVICE_ID_AIC_8800D41 ||
 	    id->idProduct == USB_DEVICE_ID_AIC_8800D81X2 ||
 	    id->idProduct == USB_DEVICE_ID_AIC_8800D89X2)){
-		return -1;
+		/* Firmware already loaded; aic8800_fdrv/aic_btusb own this device. */
+		return -ENODEV;
 	}
 
     usb_dev = kzalloc(sizeof(struct aic_usb_dev), GFP_ATOMIC);

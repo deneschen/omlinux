@@ -160,7 +160,7 @@ static bool sunxi_is_support_ecc(struct platform_device *pdev)
 
 	ret = of_property_read_u32(np, "support-ecc", &support_ecc);
 	if (ret) {
-		dev_warn(&pdev->dev, "Get support-ecc failed\n");
+		dev_dbg(&pdev->dev, "support-ecc not set, ECC disabled\n");
 		is_support_ecc = false;
 		return is_support_ecc;
 	}

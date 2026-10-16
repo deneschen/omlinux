@@ -458,7 +458,7 @@ int  optee_probe_drm_configure(unsigned long *drm_base,
 
 	arm_smccc_smc(OPTEE_SMC_GET_DRM_INFO, 0, 0, 0, 0, 0, 0, 0, &res);
 	if (res.a0  != 0) {
-		pr_err("drm config service not available: %X", (uint32_t)res.a0);
+		pr_debug("drm config service not available: %X\n", (uint32_t)res.a0);
 		return -EINVAL;
 	}
 

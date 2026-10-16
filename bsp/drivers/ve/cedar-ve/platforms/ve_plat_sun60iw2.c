@@ -387,7 +387,8 @@ int ve_dvfs_get_attr(struct cedar_dev *cedar_devp)
 	}
 	if (!attr->default_freq) {
 		attr->default_freq = VE_DVFS_MAX_FREQ;
-		VE_LOGW("get vf table failed, default %uMHz\n", attr->default_freq);
+		VE_LOGI("no vf table entry for %umV, default %uMHz\n",
+			cedar_devp->voltage, attr->default_freq);
 	}
 	VE_LOGV("voltage %d ve_freq_default %d", cedar_devp->voltage, attr->default_freq);
 

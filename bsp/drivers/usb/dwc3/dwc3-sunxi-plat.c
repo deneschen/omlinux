@@ -896,7 +896,7 @@ static int dwc3_sunxi_plat_probe(struct platform_device *pdev)
 		if (PTR_ERR(dwc3->vbus) == -EPROBE_DEFER)
 			return PTR_ERR(dwc3->vbus);
 		dwc3->vbus = NULL;
-		sunxi_err(dev, "couldn't get drvvbus supply\n");
+		dev_dbg(dev, "no drvvbus supply\n");
 	}
 	dwc3->vbus_shared_quirk = device_property_read_bool(dev, "aw,vbus-shared-quirk");
 	dwc3->hcgen2_phygen1_quirk = device_property_read_bool(dev, "aw,hcgen2-phygen1-quirk");

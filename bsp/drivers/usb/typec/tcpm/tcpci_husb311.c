@@ -684,7 +684,7 @@ static int husb311_probe(struct i2c_client *client)
 	if (of_find_property(chip->dev->of_node, "det_usb_supply", NULL)) {
 		chip->usb_psy = devm_power_supply_get_by_phandle(chip->dev, "det_usb_supply");
 	} else {
-		pr_err("husb311 failed to find usb power\n");
+		dev_dbg(&client->dev, "no det_usb_supply, VBUS detect via TCPC only\n");
 		chip->usb_psy =  NULL;
 	}
 
@@ -723,8 +723,8 @@ static int husb311_probe(struct i2c_client *client)
 
 	chip->tcpci = tcpci_register_port(chip->dev, &chip->data);
 	if (IS_ERR(chip->tcpci)) {
-		dev_err(chip->dev, "fail to register tcpci port, %ld\n", PTR_ERR(chip->tcpci));
-		return PTR_ERR(chip->tcpci);
+		return dev_err_probe(chip->dev, PTR_ERR(chip->tcpci),
+				     "fail to register tcpci port\n");
 	}
 
 	husb311_init_tcpci_data_late(chip);

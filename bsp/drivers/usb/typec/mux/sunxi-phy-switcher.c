@@ -148,7 +148,7 @@ static void phy_switcher_notify_hotplug_in(struct sunxi_phy_switcher *switcher)
 	if (gpio_is_valid(switcher->hpd_gpio))
 		gpio_set_value(switcher->hpd_gpio, MUX_HOUTPLUG_IN);
 	else
-		pr_warn("hotplug gpio for phy mux not config yet\n");
+		pr_debug("hotplug gpio for phy mux not config yet\n");
 
 	if (switcher->extcon)
 		extcon_set_state_sync(switcher->extcon, EXTCON_DISP_DP, 1);
@@ -163,7 +163,7 @@ static void phy_switcher_notify_hotplug_out(struct sunxi_phy_switcher *switcher)
 	if (gpio_is_valid(switcher->hpd_gpio))
 		gpio_set_value(switcher->hpd_gpio, MUX_HOUTPLUG_OUT);
 	else
-		pr_warn("hotplug gpio for phy mux not config yet\n");
+		pr_debug("hotplug gpio for phy mux not config yet\n");
 
 	if (switcher->extcon)
 		extcon_set_state_sync(switcher->extcon, EXTCON_DISP_DP, 0);
@@ -376,7 +376,7 @@ static int sunxi_phy_switcher_probe(struct platform_device *pdev)
 	sprintf(gpio_name, "hotplug");
 	phy_switcher->hpd_gpio = of_get_named_gpio(node, gpio_name, 0);
 	if (!gpio_is_valid(phy_switcher->hpd_gpio)) {
-		pr_warn("get hotplug pin for phy mux failed, hotplug may be useless!\n");
+		pr_debug("get hotplug pin for phy mux failed, hotplug may be useless!\n");
 	} else {
 		/* init hotplug state to plugout */
 		devm_gpio_request(dev, phy_switcher->hpd_gpio, gpio_name);
@@ -387,7 +387,7 @@ static int sunxi_phy_switcher_probe(struct platform_device *pdev)
 	sprintf(gpio_name, "aux_p");
 	phy_switcher->auxp_gpio = of_get_named_gpio(node, gpio_name, 0);
 	if (!gpio_is_valid(phy_switcher->auxp_gpio)) {
-		pr_warn("get aux_p pull external up/down pin for phy mux failed, may be useless!\n");
+		pr_debug("get aux_p pull external up/down pin for phy mux failed, may be useless!\n");
 	} else {
 		/* init hotplug state to plugout */
 		devm_gpio_request(dev, phy_switcher->auxp_gpio, gpio_name);
@@ -397,7 +397,7 @@ static int sunxi_phy_switcher_probe(struct platform_device *pdev)
 	sprintf(gpio_name, "aux_n");
 	phy_switcher->auxn_gpio = of_get_named_gpio(node, gpio_name, 0);
 	if (!gpio_is_valid(phy_switcher->auxn_gpio)) {
-		pr_warn("get aux_n pull external up/down pin for phy mux failed, may be useless!\n");
+		pr_debug("get aux_n pull external up/down pin for phy mux failed, may be useless!\n");
 	} else {
 		/* init hotplug state to plugout */
 		devm_gpio_request(dev, phy_switcher->auxn_gpio, gpio_name);
