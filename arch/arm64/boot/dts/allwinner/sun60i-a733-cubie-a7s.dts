@@ -1874,6 +1874,19 @@
 	cpu-supply = <&reg_dcdc5>;
 };
 
+/*
+ * BL31 here does not implement PSCI CPU_SUSPEND, so every attempt to enter
+ * these states is rejected and the core spins back through the idle loop.
+ * Board A/B: disabling them leaves WFI only and lowers idle temperature ~3C.
+ */
+&CPU_SLEEP_0 {
+	status = "disabled";
+};
+
+&CLUSTER_SLEEP_0 {
+	status = "disabled";
+};
+
 &dsufreq {
 	dsu-supply = <&reg_dcdc5>;
 };
