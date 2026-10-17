@@ -2516,8 +2516,14 @@ static int sunxi_twi_regulator_request(struct sunxi_twi *twi)
 	if (twi->regulator)
 		return 0;
 
-	twi->regulator = regulator_get(twi->dev, "twi");
+	/* twi-supply is optional (e.g. buses on always-on rails). */
+	twi->regulator = regulator_get_optional(twi->dev, "twi");
 	if (IS_ERR(twi->regulator)) {
+		int ret = PTR_ERR(twi->regulator);
+
+		twi->regulator = NULL;
+		if (ret == -ENODEV)
+			return 0;
 		sunxi_err(twi->dev, "get supply failed!\n");
 		return -EPROBE_DEFER;
 	}

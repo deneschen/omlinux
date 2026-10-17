@@ -277,9 +277,11 @@ static int sunxi_insmod_ohci(struct platform_device *pdev)
 		sunxi_ohci->supply = NULL;
 	}
 
-	sunxi_ohci->hci_regulator = regulator_get(dev, "hci");
+	/* hci-supply (VCC_USB) is optional. */
+	sunxi_ohci->hci_regulator = regulator_get_optional(dev, "hci");
 	if (IS_ERR(sunxi_ohci->hci_regulator)) {
-		DMSG_WARN("%s()%d WARN: get hci regulator failed\n", __func__, __LINE__);
+		if (PTR_ERR(sunxi_ohci->hci_regulator) != -ENODEV)
+			DMSG_WARN("%s()%d WARN: get hci regulator failed\n", __func__, __LINE__);
 		sunxi_ohci->hci_regulator = NULL;
 	}
 	/* ochi start to work */

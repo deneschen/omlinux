@@ -661,9 +661,11 @@ static int sunxi_insmod_ehci(struct platform_device *pdev)
 		sunxi_ehci->supply = NULL;
 	}
 
-	sunxi_ehci->hci_regulator = regulator_get(dev, "hci");
+	/* hci-supply (VCC_USB) is optional. */
+	sunxi_ehci->hci_regulator = regulator_get_optional(dev, "hci");
 	if (IS_ERR(sunxi_ehci->hci_regulator)) {
-		DMSG_WARN("%s()%d WARN: get hci regulator failed\n", __func__, __LINE__);
+		if (PTR_ERR(sunxi_ehci->hci_regulator) != -ENODEV)
+			DMSG_WARN("%s()%d WARN: get hci regulator failed\n", __func__, __LINE__);
 		sunxi_ehci->hci_regulator = NULL;
 	}
 	/* echi start to work */

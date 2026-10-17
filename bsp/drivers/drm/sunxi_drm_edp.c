@@ -3383,13 +3383,18 @@ int edp_parse_dts(struct device *dev)
 	}
 
 	/*parse power resource*/
-	drm_edp->vdd_regulator = regulator_get(dev, "vdd-edp");
-	if (IS_ERR_OR_NULL(drm_edp->vdd_regulator))
+	/* vdd-edp/vcc-edp supplies are optional (DP via Type-C has none). */
+	drm_edp->vdd_regulator = regulator_get_optional(dev, "vdd-edp");
+	if (IS_ERR_OR_NULL(drm_edp->vdd_regulator)) {
 		EDP_DRV_DBG("vdd_edp is null or no need!\n");
+		drm_edp->vdd_regulator = NULL;
+	}
 
-	drm_edp->vcc_regulator = regulator_get(dev, "vcc-edp");
-	if (IS_ERR_OR_NULL(drm_edp->vcc_regulator))
+	drm_edp->vcc_regulator = regulator_get_optional(dev, "vcc-edp");
+	if (IS_ERR_OR_NULL(drm_edp->vcc_regulator)) {
 		EDP_DRV_DBG("vcc_edp is null or no need!\n");
+		drm_edp->vcc_regulator = NULL;
+	}
 
 	// sync phy handle to exp_tx_core because phy para need
 	// update during training procedure

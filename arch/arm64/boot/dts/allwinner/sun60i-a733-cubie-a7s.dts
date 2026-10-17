@@ -1115,6 +1115,8 @@
 	eeprom@50 {
 		compatible = "atmel,24c16";
 		reg = <0x50>;
+		/* The EEPROM shares the always-on TWI0 rail. */
+		vcc-supply = <&reg_aldo1>;
 		//num-addresses = <1>;
 		status = "okay";
 	};

@@ -1203,9 +1203,11 @@ static int sunxi_uart_regulator_request(struct sunxi_uart_port *uart_port, struc
 	/* Consider "n***" as nocare. Support "none", "nocare", "null", "" etc. */
 	if ((pdata->regulator_id[0] == 'n') || (pdata->regulator_id[0] == 0)) {
 		/* if regulator_id not exist, use dt way to get regulator */
-		regu = regulator_get(dev, "uart");
+		/* uart-supply is optional. */
+		regu = regulator_get_optional(dev, "uart");
 		if (IS_ERR(regu)) {
-			sunxi_warn(dev, "get regulator by dt way failed!\n");
+			if (PTR_ERR(regu) != -ENODEV)
+				sunxi_warn(dev, "get regulator by dt way failed!\n");
 			return 0;
 		}
 		pdata->regulator = regu;

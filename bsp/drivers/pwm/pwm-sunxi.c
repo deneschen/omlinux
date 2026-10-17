@@ -435,8 +435,14 @@ static int sunxi_pwm_regulator_request(struct sunxi_pwm_chip *chip, struct devic
 	if (chip->regulator[index])
 		return 0;
 
-	chip->regulator[index] = regulator_get(dev, "pwm");
+	/* pwm-supply is optional. */
+	chip->regulator[index] = regulator_get_optional(dev, "pwm");
 	if (IS_ERR(chip->regulator[index])) {
+		int ret = PTR_ERR(chip->regulator[index]);
+
+		chip->regulator[index] = NULL;
+		if (ret == -ENODEV)
+			return 0;
 		sunxi_err(dev, "get supply failed!\n");
 		return -EPROBE_DEFER;
 	}

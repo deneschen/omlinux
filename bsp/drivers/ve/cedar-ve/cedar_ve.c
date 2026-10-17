@@ -1967,12 +1967,14 @@ static int cedardev_init(struct platform_device *pdev)
 
 	AW_MEM_INIT_LIST_HEAD(&cedar_devp->list);
 
-	cedar_devp->regulator = regulator_get(cedar_devp->plat_dev, "ve");
+	/* ve-supply is optional; the VE rail is fixed on most boards. */
+	cedar_devp->regulator = regulator_get_optional(cedar_devp->plat_dev, "ve");
 	if (!IS_ERR(cedar_devp->regulator)) {
 		cedar_devp->voltage = regulator_get_voltage(cedar_devp->regulator)/1000;
 		VE_LOGD("ve vol = %d mv\n", cedar_devp->voltage);
 	} else {
-		VE_LOGW("get ve regulator error\n");
+		if (PTR_ERR(cedar_devp->regulator) != -ENODEV)
+			VE_LOGW("get ve regulator error\n");
 		cedar_devp->regulator = NULL;
 	};
 

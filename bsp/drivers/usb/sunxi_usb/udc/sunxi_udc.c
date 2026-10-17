@@ -3879,8 +3879,10 @@ int sunxi_usb_device_enable(void)
 #if !IS_ENABLED(SUNXI_USB_FPGA) && IS_ENABLED(CONFIG_POWER_SUPPLY)
 		INIT_WORK(&udc->set_cur_vol_work, sunxi_set_cur_vol_work);
 #endif
-		udc->udc_regulator = devm_regulator_get(&(pdev->dev), "udc");
-		if (IS_ERR_OR_NULL(udc->udc_regulator))
+		/* udc-supply is optional; users check IS_ERR_OR_NULL(). */
+		udc->udc_regulator = devm_regulator_get_optional(&(pdev->dev), "udc");
+		if (IS_ERR(udc->udc_regulator) &&
+		    PTR_ERR(udc->udc_regulator) != -ENODEV)
 				DMSG_ERR("ERR:udc regulator get failed\n");
 	}
 
