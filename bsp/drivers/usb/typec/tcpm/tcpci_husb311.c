@@ -618,7 +618,7 @@ static void husb311_detect_cable(struct work_struct *work)
 
 	chip->tcpci->tcpc.get_cc(&chip->tcpci->tcpc, &cc1, &cc2);
 
-	dev_info(chip->dev, "CC1: %d - %s, CC2: %d - %s\n",
+	dev_dbg(chip->dev, "CC1: %d - %s, CC2: %d - %s\n",
 		 cc1, typec_cc_status_name[cc1], cc2, typec_cc_status_name[cc2]);
 
 	/**
