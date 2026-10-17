@@ -136,6 +136,13 @@
 			clocks = <&cpupll_ccu CLK_PLL_CPU_L>;
 			operating-points-v2 = <&cluster0_opp_table>;
 			dynamic-power-coefficient = <162>;
+			i-cache-size = <0x8000>;
+			i-cache-line-size = <64>;
+			i-cache-sets = <128>;
+			d-cache-size = <0x8000>;
+			d-cache-line-size = <64>;
+			d-cache-sets = <128>;
+			next-level-cache = <&l2_cache0>;
 			#cooling-cells = <2>;
 		};
 
@@ -149,6 +156,13 @@
 			clocks = <&cpupll_ccu CLK_PLL_CPU_L>;
 			operating-points-v2 = <&cluster0_opp_table>;
 			dynamic-power-coefficient = <162>;
+			i-cache-size = <0x8000>;
+			i-cache-line-size = <64>;
+			i-cache-sets = <128>;
+			d-cache-size = <0x8000>;
+			d-cache-line-size = <64>;
+			d-cache-sets = <128>;
+			next-level-cache = <&l2_cache1>;
 			#cooling-cells = <2>;
 		};
 
@@ -162,6 +176,13 @@
 			clocks = <&cpupll_ccu CLK_PLL_CPU_L>;
 			operating-points-v2 = <&cluster0_opp_table>;
 			dynamic-power-coefficient = <162>;
+			i-cache-size = <0x8000>;
+			i-cache-line-size = <64>;
+			i-cache-sets = <128>;
+			d-cache-size = <0x8000>;
+			d-cache-line-size = <64>;
+			d-cache-sets = <128>;
+			next-level-cache = <&l2_cache2>;
 			#cooling-cells = <2>;
 
 			cpu2_idle: thermal-idle {
@@ -181,6 +202,13 @@
 			clocks = <&cpupll_ccu CLK_PLL_CPU_L>;
 			operating-points-v2 = <&cluster0_opp_table>;
 			dynamic-power-coefficient = <162>;
+			i-cache-size = <0x8000>;
+			i-cache-line-size = <64>;
+			i-cache-sets = <128>;
+			d-cache-size = <0x8000>;
+			d-cache-line-size = <64>;
+			d-cache-sets = <128>;
+			next-level-cache = <&l2_cache3>;
 			#cooling-cells = <2>;
 
 			cpu3_idle: thermal-idle {
@@ -200,6 +228,13 @@
 			clocks = <&cpupll_ccu CLK_PLL_CPU_L>;
 			operating-points-v2 = <&cluster0_opp_table>;
 			dynamic-power-coefficient = <162>;
+			i-cache-size = <0x8000>;
+			i-cache-line-size = <64>;
+			i-cache-sets = <128>;
+			d-cache-size = <0x8000>;
+			d-cache-line-size = <64>;
+			d-cache-sets = <128>;
+			next-level-cache = <&l2_cache4>;
 			#cooling-cells = <2>;
 
 			cpu4_idle: thermal-idle {
@@ -219,6 +254,13 @@
 			clocks = <&cpupll_ccu CLK_PLL_CPU_L>;
 			operating-points-v2 = <&cluster0_opp_table>;
 			dynamic-power-coefficient = <162>;
+			i-cache-size = <0x8000>;
+			i-cache-line-size = <64>;
+			i-cache-sets = <128>;
+			d-cache-size = <0x8000>;
+			d-cache-line-size = <64>;
+			d-cache-sets = <128>;
+			next-level-cache = <&l2_cache5>;
 			#cooling-cells = <2>;
 
 			cpu5_idle: thermal-idle {
@@ -238,6 +280,13 @@
 			clocks = <&cpupll_ccu CLK_PLL_CPU_B>;
 			operating-points-v2 = <&cluster1_opp_table>;
 			dynamic-power-coefficient = <598>;
+			i-cache-size = <0x10000>;
+			i-cache-line-size = <64>;
+			i-cache-sets = <256>;
+			d-cache-size = <0x10000>;
+			d-cache-line-size = <64>;
+			d-cache-sets = <256>;
+			next-level-cache = <&l2_cache6>;
 			#cooling-cells = <2>;
 
 			cpu6_idle: thermal-idle {
@@ -257,6 +306,13 @@
 			clocks = <&cpupll_ccu CLK_PLL_CPU_B>;
 			operating-points-v2 = <&cluster1_opp_table>;
 			dynamic-power-coefficient = <598>;
+			i-cache-size = <0x10000>;
+			i-cache-line-size = <64>;
+			i-cache-sets = <256>;
+			d-cache-size = <0x10000>;
+			d-cache-line-size = <64>;
+			d-cache-sets = <256>;
+			next-level-cache = <&l2_cache7>;
 			#cooling-cells = <2>;
 
 			cpu7_idle: thermal-idle {
@@ -264,6 +320,96 @@
 				duration-us = <10000>;
 				exit-latency-us = <500>;
 			};
+		};
+
+		l2_cache0: l2-cache0 {
+			compatible = "cache";
+			cache-level = <2>;
+			cache-unified;
+			cache-size = <0x20000>;
+			cache-line-size = <64>;
+			cache-sets = <512>;
+			next-level-cache = <&l3_cache>;
+		};
+
+		l2_cache1: l2-cache1 {
+			compatible = "cache";
+			cache-level = <2>;
+			cache-unified;
+			cache-size = <0x20000>;
+			cache-line-size = <64>;
+			cache-sets = <512>;
+			next-level-cache = <&l3_cache>;
+		};
+
+		l2_cache2: l2-cache2 {
+			compatible = "cache";
+			cache-level = <2>;
+			cache-unified;
+			cache-size = <0x20000>;
+			cache-line-size = <64>;
+			cache-sets = <512>;
+			next-level-cache = <&l3_cache>;
+		};
+
+		l2_cache3: l2-cache3 {
+			compatible = "cache";
+			cache-level = <2>;
+			cache-unified;
+			cache-size = <0x20000>;
+			cache-line-size = <64>;
+			cache-sets = <512>;
+			next-level-cache = <&l3_cache>;
+		};
+
+		l2_cache4: l2-cache4 {
+			compatible = "cache";
+			cache-level = <2>;
+			cache-unified;
+			cache-size = <0x20000>;
+			cache-line-size = <64>;
+			cache-sets = <512>;
+			next-level-cache = <&l3_cache>;
+		};
+
+		l2_cache5: l2-cache5 {
+			compatible = "cache";
+			cache-level = <2>;
+			cache-unified;
+			cache-size = <0x20000>;
+			cache-line-size = <64>;
+			cache-sets = <512>;
+			next-level-cache = <&l3_cache>;
+		};
+
+		l2_cache6: l2-cache6 {
+			compatible = "cache";
+			cache-level = <2>;
+			cache-unified;
+			cache-size = <0x40000>;
+			cache-line-size = <64>;
+			cache-sets = <512>;
+			next-level-cache = <&l3_cache>;
+		};
+
+		l2_cache7: l2-cache7 {
+			compatible = "cache";
+			cache-level = <2>;
+			cache-unified;
+			cache-size = <0x40000>;
+			cache-line-size = <64>;
+			cache-sets = <512>;
+			next-level-cache = <&l3_cache>;
+		};
+
+		/* DSU shared L3; geometry read from CCSIDR_EL1 on the board. */
+		l3_cache: l3-cache {
+			compatible = "cache";
+			cache-level = <3>;
+			cache-unified;
+			cache-size = <0x100000>;
+			cache-line-size = <64>;
+			cache-sets = <1024>;
 		};
 
 		cpu-map {

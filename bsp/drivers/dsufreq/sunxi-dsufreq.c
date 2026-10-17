@@ -20,7 +20,7 @@
 #include <sunxi-sid.h>
 #include <linux/version.h>
 
-#define MAX_NAME_LEN                     8
+#define MAX_NAME_LEN                     12
 #define POLICY_NUM                       2
 #define BIG_CORE_THRESHOLD_EXT           1488000000
 #define DSU_MAX_FREQ_BY_MIN_VOLT         (dsufreq_dev_temp->max_f_by_min_v)
@@ -30,6 +30,8 @@
 
 #define CPUL_CORE_NUM			(0)
 #define FREQUENCY_SCALING_TRIGGER_MIN	(1000000)
+#define DCXO_CLK_24M			(24000000)
+#define DCXO_CLK_26M			(26000000)
 
 typedef enum {
 	DSUFREQ_NOT_SCALING = 0,
@@ -65,8 +67,11 @@ struct sunxi_dsufreq_dev {
 
 static struct sunxi_dsufreq_dev *dsufreq_dev_temp;
 static void __iomem *clus_ctrl_base;
+/* DSU PLL frequency step: equals the DCXO rate (24 MHz or 26 MHz). */
+static unsigned long dsu_freq_step = DCXO_CLK_24M;
 
 extern u32 sunxi_get_vf_index(void);
+extern u32 determine_dcxo_clk_source(void);
 extern void set_dsufreq_cb(int (*scaling_down_cb)(struct cpufreq_policy *, unsigned long),
 	int (*scaling_up_cb)(struct cpufreq_policy *, unsigned long, int));
 extern const char *__clk_get_name(const struct clk *clk);
@@ -206,8 +211,8 @@ static unsigned long sunxi_get_dsu_next_freq(struct sunxi_dsufreq_dev *dsufreq_d
 
 	*big_core_next_freq = 0;
 	dsu_next_freq = (freq * 3)/4;
-	if (dsu_next_freq % 24000000)
-		dsu_next_freq -= (dsu_next_freq % 24000000);
+	if (dsu_next_freq % dsu_freq_step)
+		dsu_next_freq -= (dsu_next_freq % dsu_freq_step);
 
 	dsu_max_freq = get_dsu_max_freq_by_cur_volt(dsufreq_dev, freq);
 
@@ -248,8 +253,8 @@ static unsigned long sunxi_big_little_get_dsu_next_freq(struct sunxi_dsufreq_dev
 	}
 
 	dsu_next_freq = (max_next_freq * 3)/4;
-	if (dsu_next_freq % 24000000)
-		dsu_next_freq -= (dsu_next_freq % 24000000);
+	if (dsu_next_freq % dsu_freq_step)
+		dsu_next_freq -= (dsu_next_freq % dsu_freq_step);
 
 	dsu_max_freq = get_dsu_max_freq_by_cur_volt(dsufreq_dev, little_core_next_freq);
 
@@ -333,8 +338,19 @@ static void sunxi_dsu_nvmem(char *name)
 	u32 index = 0x0100;
 
 	index = sunxi_get_vf_index();
-	snprintf(name, MAX_NAME_LEN, "vf%04x", index);
-	sunxi_warn(NULL, "dsu dvfs: %s\n", name);
+	/*
+	 * Match the CPU OPP naming in sun50i-cpufreq-nvmem: boards with a
+	 * 26 MHz DCXO use the "26m-vfXXXX" voltages, whose frequencies are
+	 * multiples of 26 MHz.
+	 */
+	if (determine_dcxo_clk_source() == DCXO_CLK_26M) {
+		dsu_freq_step = DCXO_CLK_26M;
+		snprintf(name, MAX_NAME_LEN, "26m-vf%04x", index);
+	} else {
+		dsu_freq_step = DCXO_CLK_24M;
+		snprintf(name, MAX_NAME_LEN, "vf%04x", index);
+	}
+	sunxi_info(NULL, "dsu dvfs: %s\n", name);
 }
 
 static int dsu_init_freq_table(struct sunxi_dsufreq_dev *dsufreq_dev)
