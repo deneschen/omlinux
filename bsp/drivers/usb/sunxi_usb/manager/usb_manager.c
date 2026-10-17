@@ -652,7 +652,7 @@ static __s32 usb_script_parse(struct device_node *np, struct usb_cfg *cfg)
 					KEY_USB_ID_GPIO,
 					&cfg->port.id_name);
 	if (ret) {
-		DMSG_INFO("get id is fail, %d\n", ret);
+		DMSG_DEBUG("no usb_id_gpio, %d\n", ret);
 		cfg->port.id.valid = 0;
 	} else {
 		if (strncmp(cfg->port.id_name, "axp_ctrl", 8) == 0) {

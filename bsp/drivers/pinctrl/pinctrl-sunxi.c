@@ -1302,8 +1302,14 @@ static void sunxi_power_auto_switch_pf(struct sunxi_pinctrl *pctl, unsigned pin,
 		writel(val, pctl->membase + pio_pow_ctrl_reg);
 		raw_spin_unlock_irqrestore(&pctl->lock, flags);
 
-		/* Wait for voltage increasing. Double check! */
-		WARN_ON(readl_relaxed_poll_timeout(pow_val_addr, reg, reg & BIT(bank * 2), 100, 10000));
+		/*
+		 * Wait for voltage increasing. Double check!
+		 * In reverse mode the POW_VAL bit reads 0 at 3.3V, so the poll
+		 * condition must follow the same polarity as the check below.
+		 */
+		WARN_ON(readl_relaxed_poll_timeout(pow_val_addr, reg,
+			!!(reg & BIT(bank * 2)) != auto_power_detect_mode_reverse,
+			100, 10000));
 		udelay(10);
 
 		sunxi_debug(NULL, "pf-switch-increase: Wait for voltage increase done[0x%x=0x%x] pf[0x%x=0x%x]\n",
@@ -1327,8 +1333,13 @@ static void sunxi_power_auto_switch_pf(struct sunxi_pinctrl *pctl, unsigned pin,
 		writel(val, pctl->membase + pio_pow_ctrl_reg);
 		raw_spin_unlock_irqrestore(&pctl->lock, flags);
 
-		/* Wait for voltage decreasing. Double check! */
-		WARN_ON(readl_relaxed_poll_timeout(pow_val_addr, reg, !(reg & BIT(bank * 2)), 100, 10000));
+		/*
+		 * Wait for voltage decreasing. Double check!
+		 * In reverse mode the POW_VAL bit reads 1 at 1.8V.
+		 */
+		WARN_ON(readl_relaxed_poll_timeout(pow_val_addr, reg,
+			!!(reg & BIT(bank * 2)) == auto_power_detect_mode_reverse,
+			100, 10000));
 		udelay(10);
 
 		sunxi_debug(NULL, "pf-switch-decrease: Wait for voltage decrease done[0x%x=0x%x] pf[0x%x=0x%x]\n",

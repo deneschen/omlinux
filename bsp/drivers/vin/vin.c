@@ -219,12 +219,12 @@ static int vin_md_get_clocks(struct vin_md *vind)
 	vind->mipi_clk[VIN_MIPI_CLK].clock = devm_clk_get(dev, "csi_mipi");
 	if (IS_ERR(vind->mipi_clk[VIN_MIPI_CLK].clock)) {
 		vind->mipi_clk[VIN_MIPI_CLK].clock = NULL;
-		vin_warn("get csi mipi clk fail\n");
+		sunxi_debug(NULL, "optional: get csi mipi clk fail\n");
 	}
 	vind->mipi_clk[VIN_MIPI_CLK_SRC].clock = devm_clk_get(dev, "csi_mipi_src");
 	if (IS_ERR(vind->mipi_clk[VIN_MIPI_CLK_SRC].clock)) {
 		vind->mipi_clk[VIN_MIPI_CLK_SRC].clock = NULL;
-		vin_warn("get csi mipi src clk fail\n");
+		sunxi_debug(NULL, "optional: get csi mipi src clk fail\n");
 	}
 	/* get bus clk */
 	vind->bus_clk[VIN_CSI_BUS_CLK] = devm_clk_get(dev, "csi_bus");
@@ -245,7 +245,7 @@ static int vin_md_get_clocks(struct vin_md *vind)
 	vind->bus_clk[VIN_ISP_BUS_CLK] = devm_clk_get(dev, "isp_bus");
 	if (IS_ERR_OR_NULL(vind->bus_clk[VIN_ISP_BUS_CLK])) {
 		vind->bus_clk[VIN_ISP_BUS_CLK] = NULL;
-		vin_warn("Get isp bus clk failed!\n");
+		sunxi_debug(NULL, "optional: Get isp bus clk failed!\n");
 	}
 	/* get csi/isp reset */
 	vind->clk_reset[VIN_CSI_RET] = devm_reset_control_get(dev, "csi_ret");
@@ -255,7 +255,7 @@ static int vin_md_get_clocks(struct vin_md *vind)
 	}
 	vind->clk_reset[VIN_ISP_RET] = devm_reset_control_get(dev, "isp_ret");
 	if (IS_ERR(vind->clk_reset[VIN_ISP_RET])) {
-		vin_warn("Get isp reset control fail\n");
+		sunxi_debug(NULL, "optional: Get isp reset control fail\n");
 		vind->clk_reset[VIN_ISP_RET] = NULL;
 	}
 	/* get csi clk rate */

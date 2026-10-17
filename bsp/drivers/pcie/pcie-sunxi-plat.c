@@ -432,10 +432,12 @@ static int sunxi_pcie_plat_power_on(struct sunxi_pcie *pci)
 
 	if (!IS_ERR(pci->pcie3v3)) {
 		/* Fixed rails and switches (e.g. AXP dc1sw) cannot change voltage. */
-		if (regulator_count_voltages(pci->pcie3v3) > 1) {
+		if (regulator_is_supported_voltage(pci->pcie3v3, 3300000, 3300000) > 0) {
 			ret = regulator_set_voltage(pci->pcie3v3, 3300000, 3300000);
 			if (ret)
 				sunxi_warn(dev, "failed to set regulator voltage\n");
+		} else {
+			sunxi_debug(dev, "pcie3v3 keeps its fixed voltage\n");
 		}
 
 		ret = regulator_enable(pci->pcie3v3);
@@ -444,10 +446,16 @@ static int sunxi_pcie_plat_power_on(struct sunxi_pcie *pci)
 	}
 
 	if (!IS_ERR(pci->pcie1v8)) {
-		if (regulator_count_voltages(pci->pcie1v8) > 1) {
+		/*
+		 * Boards may wire this supply to a switch (e.g. AXP dc1sw) that
+		 * cannot reach 1.8V; only program rails that support it.
+		 */
+		if (regulator_is_supported_voltage(pci->pcie1v8, 1800000, 1800000) > 0) {
 			ret = regulator_set_voltage(pci->pcie1v8, 1800000, 1800000);
 			if (ret)
 				sunxi_warn(dev, "failed to set regulator voltage\n");
+		} else {
+			sunxi_debug(dev, "pcie1v8 keeps its fixed voltage\n");
 		}
 
 		ret = regulator_enable(pci->pcie1v8);
