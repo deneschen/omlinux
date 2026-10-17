@@ -458,8 +458,15 @@ rwnx_default_mgmt_stypes[NUM_NL80211_IFTYPES] = {
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 7, 0)
     [NL80211_IFTYPE_P2P_DEVICE] = {
         .tx = 0xffff,
+        /*
+         * wpa_supplicant subscribes SAE Authentication frames (external
+         * auth) on every wdev it controls, including p2p-dev-wlan0.
+         * Without AUTH here cfg80211 rejects it with "Registration to
+         * specific type not supported".
+         */
         .rx = (BIT(IEEE80211_STYPE_ACTION >> 4) |
-               BIT(IEEE80211_STYPE_PROBE_REQ >> 4)),
+               BIT(IEEE80211_STYPE_PROBE_REQ >> 4) |
+               BIT(IEEE80211_STYPE_AUTH >> 4)),
     },
 #endif
     [NL80211_IFTYPE_MESH_POINT] = {

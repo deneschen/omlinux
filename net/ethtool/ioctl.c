@@ -2770,6 +2770,16 @@ int dev_ethtool(struct net *net, struct ifreq *ifr, void __user *useraddr)
 
 	if (dev->ethtool_ops->begin) {
 		rc = dev->ethtool_ops->begin(dev);
+		/*
+		 * Some drivers (e.g. stmmac) refuse every ethtool call with
+		 * -EBUSY while the interface is down. Driver info is static and
+		 * is queried by udev for every netdev, so answer it anyway;
+		 * begin failed, so complete must not be called.
+		 */
+		if (rc == -EBUSY && ethcmd == ETHTOOL_GDRVINFO) {
+			rc = ethtool_get_drvinfo(dev, useraddr);
+			goto out;
+		}
 		if (rc < 0)
 			goto out;
 	}
