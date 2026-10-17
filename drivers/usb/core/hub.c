@@ -4934,8 +4934,16 @@ hub_port_init(struct usb_hub *hub, struct usb_device *udev, int port1,
 				goto fail;
 			}
 			if (maxp0 < 0) {
-				if (maxp0 != -ENODEV)
+				/*
+				 * Some Type-C video adaptors stall the first
+				 * GET_DESCRIPTOR after reset and answer the
+				 * retry; only report the final failed attempt.
+				 */
+				if (maxp0 != -ENODEV && retries == GET_DESCRIPTOR_TRIES - 1)
 					dev_err(&udev->dev, "device descriptor read/64, error %d\n",
+							maxp0);
+				else if (maxp0 != -ENODEV)
+					dev_dbg(&udev->dev, "device descriptor read/64, error %d (retrying)\n",
 							maxp0);
 				retval = maxp0;
 				continue;

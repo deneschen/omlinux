@@ -5429,7 +5429,11 @@ int __init its_init(struct fwnode_handle *handle, struct rdists *rdists,
 		its_acpi_probe();
 
 	if (list_empty(&its_nodes)) {
-		pr_warn("ITS: No ITS available, not enabling LPIs\n");
+		/*
+		 * GICv3 without an ITS (e.g. A733, whose PCIe uses its own MSI
+		 * controller) is a valid configuration, not a fault.
+		 */
+		pr_info("ITS: No ITS available, not enabling LPIs\n");
 		return -ENXIO;
 	}
 

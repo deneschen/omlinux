@@ -276,8 +276,11 @@ int sunxi_ccu_probe(struct device_node *node, void __iomem *reg,
 	* sunxi_ccu_probe will be called multiple times, only printing on the first call.
 	*/
 	if (!probed) {
-		/* Do not use pr_*() or dev_*() here -- We want a clear message */
-		printk(KERN_EMERG "AW BSP version: %s\n", AW_BSP_VERSION);
+		/*
+		 * Informational banner: KERN_EMERG made it the only "emerg" line
+		 * of every boot, so log it at info level instead.
+		 */
+		printk(KERN_INFO "AW BSP version: %s\n", AW_BSP_VERSION);
 		probed = true;
 	}
 

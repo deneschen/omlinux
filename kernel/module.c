@@ -3293,7 +3293,12 @@ static int check_modinfo(struct module *mod, struct load_info *info, int flags)
 
 	if (!get_modinfo(info, "intree")) {
 		if (!test_taint(TAINT_OOT_MODULE))
-			pr_warn("%s: loading out-of-tree module taints kernel.\n",
+			/*
+			 * The board ships the out-of-tree PowerVR DDK module by
+			 * design; the TAINT_OOT_MODULE flag is still set and
+			 * visible in /proc/sys/kernel/tainted.
+			 */
+			pr_notice("%s: loading out-of-tree module taints kernel.\n",
 				mod->name);
 		add_taint_module(mod, TAINT_OOT_MODULE, LOCKDEP_STILL_OK);
 	}

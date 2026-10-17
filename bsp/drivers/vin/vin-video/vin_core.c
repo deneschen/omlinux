@@ -2072,7 +2072,7 @@ static void vin_core_shutdown(struct platform_device *pdev)
 	int ret;
 
 	if (!vin_busy(cap)) {
-		vin_warn("video%d device have been closed!\n", vinc->id);
+		vin_log(VIN_LOG_VIDEO, "video%d device have been closed!\n", vinc->id);
 		return;
 	}
 
