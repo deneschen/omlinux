@@ -750,6 +750,15 @@
 	status = "disabled";
 };
 
+/*
+ * Use the monitor's EDID preferred mode. The SoC quirks force the largest
+ * mode up to 1080p, which some VGA/HDMI adapters accept but cannot display.
+ */
+&sunxi_drm {
+	/delete-property/ quirk-prefer-fhd;
+	/delete-property/ quirk-prefer-large-60;
+};
+
 &hwspinlock {
 	status = "disabled";
 };
