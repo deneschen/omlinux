@@ -50,26 +50,30 @@ static int sunxi_trng_read(struct hwrng *rng, void *buf, size_t max, bool wait)
 		return -ENOMEM;
 	}
 
+	/* The CE engine is a single shared unit: the ioctl path takes ce_lock
+	 * around every task, so the hwrng path must take it too.
+	 */
+	ce_dev_lock();
 	do {
 		err = ce_get_hardware_random(tmp, SUNXI_TRNG_MAX_LEN, 1);
 		if (err) {
 			SS_ERR("do_rng_crypto: %d!\n", err);
 			size = err;
-			goto err0;
+			break;
 		}
 
 		if ((max - size) < SUNXI_TRNG_MAX_LEN) {
 			memcpy((buf + size), tmp, (max - size));
 			size = max;
-			goto err0;
+			break;
 		} else {
 			memcpy((buf + size), tmp, SUNXI_TRNG_MAX_LEN);
 			size = size + SUNXI_TRNG_MAX_LEN;
 		}
 
 	} while (size < max);
+	ce_dev_unlock();
 
-err0:
 	kfree(tmp);
 
 	return size;
