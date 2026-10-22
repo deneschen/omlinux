@@ -166,6 +166,13 @@
 #define LINK_WAIT_MAX_RETRIE		20
 #define LINK_WAIT_USLEEP_MIN		90000
 #define LINK_WAIT_USLEEP_MAX		100000
+/* Link training alone waits LINK_WAIT_MAX_RETRIE x ~95 ms, which costs about
+ * 1.9 s of boot time on an empty slot - and that wait happens before the root
+ * filesystem is mounted.  Endpoints finish training well inside 500 ms, so
+ * cap only the link-up loop; the ATU-enable and speed-change loops keep the
+ * vendor's retry count.
+ */
+#define LINK_UP_MAX_RETRIES		5
 #define SPEED_CHANGE_USLEEP_MIN		100
 #define SPEED_CHANGE_USLEEP_MAX		1000
 #define WAIT_ATU			1

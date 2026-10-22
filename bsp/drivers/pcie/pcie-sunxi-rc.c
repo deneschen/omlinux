@@ -754,7 +754,7 @@ static int sunxi_pcie_host_wait_for_link(struct sunxi_pcie_port *pp)
 {
 	int retries;
 
-	for (retries = 0; retries < LINK_WAIT_MAX_RETRIE; retries++) {
+	for (retries = 0; retries < LINK_UP_MAX_RETRIES; retries++) {
 		if (sunxi_pcie_host_is_link_up(pp)) {
 			sunxi_info(pp->dev, "pcie link up success\n");
 			return 0;
