@@ -1007,20 +1007,20 @@ static int sunxi_ce_setup_cdev(void)
 {
 	int ret = 0;
 
-	if (ce_cdev)
-		kfree(ce_cdev);
 	ce_cdev = kzalloc(sizeof(sunxi_ce_cdev_t), GFP_KERNEL);
 	if (!ce_cdev) {
 		SS_ERR("kzalloc fail\n");
 		return -ENOMEM;
 	}
 
+	/* the lock must be usable as soon as the device can be opened */
+	spin_lock_init(&ce_cdev->lock);
+
 	/* alloc devid */
 	ret = alloc_chrdev_region(&ce_cdev->devid, 0, 1, SUNXI_SS_DEV_NAME);
 	if (ret < 0) {
 		SS_ERR("alloc_chrdev_region fail\n");
-		kfree(ce_cdev);
-		return -EINVAL;
+		goto err_free_cdev;
 	}
 
 	SS_DBG("ce_cdev->devid = %d\n", ce_cdev->devid & 0xfff00000);
@@ -1029,7 +1029,7 @@ static int sunxi_ce_setup_cdev(void)
 	if (!ce_cdev->pcdev) {
 		SS_ERR("cdev_alloc fail\n");
 		ret = -ENOMEM;
-		goto err0;
+		goto err_unregister;
 	}
 
 	/* bing ce_fops */
@@ -1040,26 +1040,35 @@ static int sunxi_ce_setup_cdev(void)
 	ret = cdev_add(ce_cdev->pcdev, ce_cdev->devid, 1);
 	if (ret) {
 		SS_ERR("cdev_add fail\n");
-		ret = -1;
-		goto err0;
+		goto err_cdev_del;
 	}
 
 	/* create device note */
 	ce_cdev->pclass = class_create(THIS_MODULE, SUNXI_SS_DEV_NAME);
 	if (IS_ERR(ce_cdev->pclass)) {
 		SS_ERR("class_create fail\n");
-		ret = -1;
-		goto err0;
+		ret = PTR_ERR(ce_cdev->pclass);
+		ce_cdev->pclass = NULL;
+		goto err_cdev_del;
 	}
 	ce_cdev->pdevice = device_create(ce_cdev->pclass, NULL, ce_cdev->devid, NULL,
 						SUNXI_SS_DEV_NAME);
+	if (IS_ERR(ce_cdev->pdevice)) {
+		SS_ERR("device_create fail\n");
+		ret = PTR_ERR(ce_cdev->pdevice);
+		ce_cdev->pdevice = NULL;
+		goto err_class_destroy;
+	}
 
 #if defined(SS_SUPPORT_CE_V5)
 	/* init task_pool */
 	ce_cdev->task_pool = dma_pool_create("task_pool", ce_cdev->pdevice,
 			sizeof(struct ce_task_desc), 4, 0);
-	if (ce_cdev->task_pool == NULL)
-		return -ENOMEM;
+	if (ce_cdev->task_pool == NULL) {
+		SS_ERR("dma_pool_create fail\n");
+		ret = -ENOMEM;
+		goto err_device_destroy;
+	}
 #endif
 #ifdef CONFIG_OF
 	ce_cdev->pdevice->dma_mask = &sunxi_ss_dma_mask;
@@ -1069,27 +1078,53 @@ static int sunxi_ce_setup_cdev(void)
 
 	return 0;
 
-err0:
-	if (ce_cdev)
-		kfree(ce_cdev);
+#if defined(SS_SUPPORT_CE_V5)
+err_device_destroy:
+	device_destroy(ce_cdev->pclass, ce_cdev->devid);
+#endif
+err_class_destroy:
+	class_destroy(ce_cdev->pclass);
+	ce_cdev->pclass = NULL;
+err_cdev_del:
+	cdev_del(ce_cdev->pcdev);
+	ce_cdev->pcdev = NULL;
+err_unregister:
 	unregister_chrdev_region(ce_cdev->devid, 1);
+err_free_cdev:
+	kfree(ce_cdev);
+	ce_cdev = NULL;
 	return ret;
-
 }
 
 static int sunxi_ce_exit_cdev(void)
 {
-	if (ce_cdev->task_pool)
-		dma_pool_destroy(ce_cdev->task_pool);
+	if (!ce_cdev)
+		return 0;
 
-	device_destroy(ce_cdev->pclass, ce_cdev->devid);
-	class_destroy(ce_cdev->pclass);
+	if (ce_cdev->task_pool) {
+		dma_pool_destroy(ce_cdev->task_pool);
+		ce_cdev->task_pool = NULL;
+	}
+
+	if (ce_cdev->pdevice) {
+		device_destroy(ce_cdev->pclass, ce_cdev->devid);
+		ce_cdev->pdevice = NULL;
+	}
+
+	if (ce_cdev->pclass) {
+		class_destroy(ce_cdev->pclass);
+		ce_cdev->pclass = NULL;
+	}
+
+	if (ce_cdev->pcdev) {
+		cdev_del(ce_cdev->pcdev);
+		ce_cdev->pcdev = NULL;
+	}
 
 	unregister_chrdev_region(ce_cdev->devid, 1);
 
-	cdev_del(ce_cdev->pcdev);
-
 	kfree(ce_cdev);
+	ce_cdev = NULL;
 
 	return 0;
 }
@@ -1108,25 +1143,24 @@ static int __init sunxi_ce_module_init(void)
 	ret = sunxi_ce_hw_init(ce_cdev);
 	if (ret < 0) {
 		SS_ERR("sunxi_ce_hw_init failed, return %d\n", ret);
-		goto err0;
+		goto err_cdev;
 	}
 
 #if IS_ENABLED(CONFIG_AW_HWRNG_DRIVER)
 	ret = sunxi_register_hwrng(ce_cdev);
 	if (ret < 0) {
 		SS_ERR("sunxi_register_hwrng failed, return %d\n", ret);
-		goto err1;
+		goto err_hw;
 	}
 #endif
 
-	spin_lock_init(&ce_cdev->lock);
-	return ret;
+	return 0;
 
 #if IS_ENABLED(CONFIG_AW_HWRNG_DRIVER)
-err1:
+err_hw:
 	sunxi_ce_hw_exit();
 #endif
-err0:
+err_cdev:
 	sunxi_ce_exit_cdev();
 
 	return ret;
@@ -1135,8 +1169,8 @@ err0:
 static void __exit sunxi_ce_module_exit(void)
 {
 	SS_DBG("sunxi_ce_module_exit\n");
-	sunxi_ce_exit_cdev();
 	sunxi_ce_hw_exit();
+	sunxi_ce_exit_cdev();
 }
 
 module_init(sunxi_ce_module_init);
