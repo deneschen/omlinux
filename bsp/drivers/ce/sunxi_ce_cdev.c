@@ -109,19 +109,33 @@ static int sunxi_ce_res_request(sunxi_ce_cdev_t *p_cdev)
 /* Release the resource: IRQ, mem */
 static int sunxi_ce_res_release(sunxi_ce_cdev_t *p_cdev)
 {
-	if (p_cdev->base_addr) {
-		iounmap(p_cdev->base_addr);
-		p_cdev->base_addr = NULL;
-	}
+	/*
+	 * free_irq() first: it waits for the handler to finish, and the
+	 * handler reads the registers that iounmap() removes.
+	 */
 	if (p_cdev->irq) {
 		free_irq(p_cdev->irq, p_cdev);
 		p_cdev->irq = 0;
+	}
+	if (p_cdev->base_addr) {
+		iounmap(p_cdev->base_addr);
+		p_cdev->base_addr = NULL;
 	}
 	if (p_cdev->pnode) {
 		of_node_put(p_cdev->pnode);
 		p_cdev->pnode = NULL;
 	}
 	return 0;
+}
+
+/*
+ * A required resource is usable only when it is a valid pointer.  Providers
+ * may return NULL from of_clk_get_by_name()/of_reset_control_get(), and
+ * PTR_ERR(NULL) would hide that failure as success.
+ */
+static int sunxi_ce_res_err(const void *res)
+{
+	return IS_ERR(res) ? PTR_ERR(res) : -ENODEV;
 }
 
 static s32 sunxi_get_ce_device_node(struct device_node **pnode, void __iomem **base,
@@ -169,7 +183,7 @@ static int sunxi_ce_hw_init(sunxi_ce_cdev_t *p_cdev)
 	p_cdev->ce_clk = of_clk_get_by_name(p_cdev->pnode, "ce_clk");
 	if (IS_ERR_OR_NULL(p_cdev->ce_clk)) {
 		SS_ERR("Fail to get module clk\n");
-		ret = PTR_ERR(p_cdev->ce_clk);
+		ret = sunxi_ce_res_err(p_cdev->ce_clk);
 		p_cdev->ce_clk = NULL;
 		goto err_put_clks;
 	}
@@ -178,7 +192,7 @@ static int sunxi_ce_hw_init(sunxi_ce_cdev_t *p_cdev)
 	p_cdev->bus_clk = of_clk_get_by_name(p_cdev->pnode, "bus_ce");
 	if (IS_ERR_OR_NULL(p_cdev->bus_clk)) {
 		SS_ERR("Fail to get bus clk\n");
-		ret = PTR_ERR(p_cdev->bus_clk);
+		ret = sunxi_ce_res_err(p_cdev->bus_clk);
 		p_cdev->bus_clk = NULL;
 		goto err_put_clks;
 	}
@@ -209,7 +223,7 @@ static int sunxi_ce_hw_init(sunxi_ce_cdev_t *p_cdev)
 	p_cdev->reset = of_reset_control_get(p_cdev->pnode, NULL);
 	if (IS_ERR_OR_NULL(p_cdev->reset)) {
 		SS_ERR("Fail to get reset clk\n");
-		ret = PTR_ERR(p_cdev->reset);
+		ret = sunxi_ce_res_err(p_cdev->reset);
 		p_cdev->reset = NULL;
 		goto err_put_clks;
 	}
@@ -313,6 +327,13 @@ err_put_clks:
 
 static int sunxi_ce_hw_exit(void)
 {
+	/*
+	 * hw_init() requested the IRQ last, so undo it first: once free_irq()
+	 * returns no handler can touch the registers while the clocks are
+	 * gated or the mapping is removed.
+	 */
+	sunxi_ce_res_release(ce_cdev);
+
 	if (!IS_ERR_OR_NULL(ce_cdev->ce_sys_clk)) {
 		clk_disable_unprepare(ce_cdev->ce_sys_clk);
 		clk_put(ce_cdev->ce_sys_clk);
@@ -344,7 +365,6 @@ static int sunxi_ce_hw_exit(void)
 		ce_cdev->reset = NULL;
 	}
 
-	sunxi_ce_res_release(ce_cdev);
 	return 0;
 }
 
@@ -463,6 +483,12 @@ static void sunxi_ce_channel_free(int id)
 	spin_unlock_irqrestore(&ce_cdev->lock, flags);
 }
 
+/* The V5 helpers index ce_cdev->flows[] with the user supplied id. */
+static bool sunxi_ce_channel_id_valid(int id)
+{
+	return id >= 0 && id < SS_FLOW_NUM;
+}
+
 static int ioctl_aes_crypto(unsigned int cmd, unsigned long arg)
 {
 	crypto_aes_req_ctx_t *aes_req_ctx;
@@ -492,6 +518,12 @@ static int ioctl_aes_crypto(unsigned int cmd, unsigned long arg)
 	if (ret) {
 		SS_ERR("copy_from_user fail\n");
 		ret = -EFAULT;
+		goto out_free_ctx;
+	}
+
+	if (!sunxi_ce_channel_id_valid(aes_req_ctx->channel_id)) {
+		SS_ERR("Invalid channel id %d\n", aes_req_ctx->channel_id);
+		ret = -EINVAL;
 		goto out_free_ctx;
 	}
 
@@ -587,6 +619,12 @@ static int ioctl_rsa_crypto(unsigned int cmd, unsigned long arg)
 		goto out_free_ctx;
 	}
 
+	if (!sunxi_ce_channel_id_valid(rsa_req_ctx->channel_id)) {
+		SS_ERR("Invalid channel id %d\n", rsa_req_ctx->channel_id);
+		ret = -EINVAL;
+		goto out_free_ctx;
+	}
+
 	usr_dst_addr = (phys_addr_t)(uintptr_t)rsa_req_ctx->dst_buffer;
 	dst_usr = rsa_req_ctx->dst_buffer;
 	sign_usr = rsa_req_ctx->sign_buffer;
@@ -664,6 +702,12 @@ static int ioctl_ecc_crypto(unsigned int cmd, unsigned long arg)
 	if (ret) {
 		SS_ERR("copy_from_user fail\n");
 		ret = -EFAULT;
+		goto out_free_ctx;
+	}
+
+	if (!sunxi_ce_channel_id_valid(ecc_req_ctx->channel_id)) {
+		SS_ERR("Invalid channel id %d\n", ecc_req_ctx->channel_id);
+		ret = -EINVAL;
 		goto out_free_ctx;
 	}
 
@@ -746,6 +790,12 @@ static int ioctl_hash_crypto(unsigned int cmd, unsigned long arg)
 	if (ret) {
 		SS_ERR("copy_from_user fail\n");
 		ret = -EFAULT;
+		goto out_free_ctx;
+	}
+
+	if (!sunxi_ce_channel_id_valid(hash_req_ctx->channel_id)) {
+		SS_ERR("Invalid channel id %d\n", hash_req_ctx->channel_id);
+		ret = -EINVAL;
 		goto out_free_ctx;
 	}
 
@@ -845,6 +895,12 @@ static int ioctl_rng_crypto(unsigned int cmd, unsigned long arg)
 	if (ret) {
 		SS_ERR("copy_from_user fail\n");
 		ret = -EFAULT;
+		goto out_free_ctx;
+	}
+
+	if (!sunxi_ce_channel_id_valid(rng_req_ctx->channel_id)) {
+		SS_ERR("Invalid channel id %d\n", rng_req_ctx->channel_id);
+		ret = -EINVAL;
 		goto out_free_ctx;
 	}
 
@@ -1169,6 +1225,10 @@ err_cdev:
 static void __exit sunxi_ce_module_exit(void)
 {
 	SS_DBG("sunxi_ce_module_exit\n");
+#if IS_ENABLED(CONFIG_AW_HWRNG_DRIVER)
+	/* a reader may still hold the engine; stop it before the teardown */
+	sunxi_unregister_hwrng(ce_cdev);
+#endif
 	sunxi_ce_hw_exit();
 	sunxi_ce_exit_cdev();
 }

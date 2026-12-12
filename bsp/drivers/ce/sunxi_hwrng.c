@@ -85,7 +85,7 @@ int sunxi_register_hwrng(sunxi_ce_cdev_t *ce_dev)
 
 	ce_dev->hwrng = devm_kzalloc(ce_dev->pdevice, sizeof(struct sunxi_hwrng), GFP_KERNEL);
 	if (!ce_dev->hwrng) {
-		SS_ERR("failed to devm_kzalloc: %d!\n", ret);
+		SS_ERR("failed to devm_kzalloc\n");
 		return -ENOMEM;
 	}
 
@@ -95,8 +95,22 @@ int sunxi_register_hwrng(sunxi_ce_cdev_t *ce_dev)
 	ret = devm_hwrng_register(ce_dev->pdevice, &ce_dev->hwrng->rng);
 	if (ret) {
 		SS_ERR("failed to register hwrng: %d!\n", ret);
+		ce_dev->hwrng = NULL;
 		return ret;
 	}
 
 	return 0;
+}
+
+/*
+ * Unregister before the hardware is torn down: hwrng_unregister() waits for
+ * an in-flight reader, which uses the CE clocks, IRQ and mapping.
+ */
+void sunxi_unregister_hwrng(sunxi_ce_cdev_t *ce_dev)
+{
+	if (!ce_dev->hwrng)
+		return;
+
+	devm_hwrng_unregister(ce_dev->pdevice, &ce_dev->hwrng->rng);
+	ce_dev->hwrng = NULL;
 }

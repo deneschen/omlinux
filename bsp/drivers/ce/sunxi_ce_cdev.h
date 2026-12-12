@@ -621,6 +621,7 @@ irqreturn_t sunxi_ce_irq_handler(int irq, void *dev_id);
 
 #if IS_ENABLED(CONFIG_AW_HWRNG_DRIVER)
 int sunxi_register_hwrng(sunxi_ce_cdev_t *ce_dev);
+void sunxi_unregister_hwrng(sunxi_ce_cdev_t *ce_dev);
 #endif
 
 #endif /* end of _SUNXI_CE_CDEV_H_ */
