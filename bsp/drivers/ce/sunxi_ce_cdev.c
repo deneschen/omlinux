@@ -297,10 +297,29 @@ static int sunxi_ce_mmap(struct file *file, struct vm_area_struct *vma)
 	return 0;
 }
 
-static int sunxi_copy_from_user(u8 **src, u32 size)
+#define CE_MAX_OWNED_BUFS	4
+
+/* Buffers copied from a user request; freed exactly once after the ioctl. */
+struct ce_owned_bufs {
+	u8 *buf[CE_MAX_OWNED_BUFS];
+	unsigned int count;
+};
+
+/*
+ * Copy a user buffer into driver-owned memory and record it in @owned.
+ * The request field is updated only after a successful copy, so a failed
+ * copy never hands a user pointer to the driver's cleanup path.
+ */
+static int sunxi_copy_from_user(const void __user *usr, u8 **field, u32 size,
+				struct ce_owned_bufs *owned)
 {
-	int ret = -1;
-	u8 *tmp = NULL;
+	u8 *tmp;
+	int ret;
+
+	if (owned->count >= CE_MAX_OWNED_BUFS) {
+		SS_ERR("too many buffers\n");
+		return -ENOMEM;
+	}
 
 	tmp = kzalloc(size, GFP_KERNEL);
 	if (!tmp) {
@@ -308,15 +327,25 @@ static int sunxi_copy_from_user(u8 **src, u32 size)
 		return -ENOMEM;
 	}
 
-	ret = copy_from_user(tmp, *src, size);
+	ret = copy_from_user(tmp, usr, size);
 	if (ret) {
 		SS_ERR("copy_from_user fail\n");
-		return ret;
+		kfree(tmp);
+		return -EFAULT;
 	}
 
-	*src = tmp;
-
+	*field = tmp;
+	owned->buf[owned->count++] = tmp;
 	return 0;
+}
+
+static void ce_free_owned_bufs(struct ce_owned_bufs *owned)
+{
+	unsigned int i;
+
+	for (i = 0; i < owned->count; i++)
+		kfree(owned->buf[i]);
+	owned->count = 0;
 }
 
 static int sunxi_ce_channel_request(void)
@@ -353,127 +382,14 @@ static void sunxi_ce_channel_free(int id)
 	spin_unlock_irqrestore(&ce_cdev->lock, flags);
 }
 
-static int ce_release_resources(void *req_ctx, ulong cmd)
-{
-	crypto_aes_req_ctx_t *aes_req_ctx = (crypto_aes_req_ctx_t *)req_ctx;
-	crypto_hash_req_ctx_t *hash_req_ctx = (crypto_hash_req_ctx_t *)req_ctx;
-	crypto_rng_req_ctx_t *rng_req_ctx = (crypto_rng_req_ctx_t *)req_ctx;
-#ifdef SS_SUPPORT_CE_V5
-	crypto_rsa_req_ctx_t *rsa_req_ctx = (crypto_rsa_req_ctx_t *)req_ctx;
-	crypto_ecc_req_ctx_t *ecc_req_ctx = (crypto_ecc_req_ctx_t *)req_ctx;
-#endif
-	switch (cmd) {
-	case CE_IOC_AES_CRYPTO:
-		if (!aes_req_ctx) {
-			SS_ERR("input is NULL\n");
-			return -EINVAL;
-		}
-
-		if (aes_req_ctx->key_buffer)
-			kfree(aes_req_ctx->key_buffer);
-		if (aes_req_ctx->iv_buf)
-			kfree(aes_req_ctx->iv_buf);
-
-		if (aes_req_ctx->ion_flag == 0) {
-			if (aes_req_ctx->src_buffer)
-				kfree(aes_req_ctx->src_buffer);
-			if (aes_req_ctx->dst_buffer)
-				kfree(aes_req_ctx->dst_buffer);
-		}
-
-		if (aes_req_ctx)
-			kfree(aes_req_ctx);
-
-		ce_dev_unlock();
-		break;
-#ifdef SS_SUPPORT_CE_V5
-	case CE_IOC_RSA_CRYPTO:
-		if (!rsa_req_ctx) {
-			SS_ERR("input is NULL\n");
-			return -EINVAL;
-		}
-
-		if (rsa_req_ctx->sign_buffer)
-			kfree(rsa_req_ctx->sign_buffer);
-		if (rsa_req_ctx->pkey_buffer)
-			kfree(rsa_req_ctx->pkey_buffer);
-		if (rsa_req_ctx->dst_buffer)
-			kfree(rsa_req_ctx->dst_buffer);
-		if (rsa_req_ctx)
-			kfree(rsa_req_ctx);
-		ce_dev_unlock();
-
-		break;
-	case CE_IOC_ECC_CRYPTO:
-		if (!ecc_req_ctx) {
-			SS_ERR("input is NULL\n");
-			return -EINVAL;
-		}
-
-		if (ecc_req_ctx->dst_buffer)
-			kfree(ecc_req_ctx->dst_buffer);
-		if (ecc_req_ctx->src_buffer)
-			kfree(ecc_req_ctx->src_buffer);
-		if (ecc_req_ctx->key_buffer)
-			kfree(ecc_req_ctx->key_buffer);
-		if (ecc_req_ctx->iv_buffer)
-			kfree(ecc_req_ctx->iv_buffer);
-		if (ecc_req_ctx)
-			kfree(ecc_req_ctx);
-		ce_dev_unlock();
-
-		break;
-	case CE_IOC_HASH_CRYPTO:
-		if (!hash_req_ctx) {
-			SS_ERR("input is NULL\n");
-			return -EINVAL;
-		}
-
-		if (hash_req_ctx->text_buffer)
-			kfree(hash_req_ctx->text_buffer);
-		if (hash_req_ctx->key_buffer)
-			kfree(hash_req_ctx->key_buffer);
-		if (hash_req_ctx->dst_buffer)
-			kfree(hash_req_ctx->dst_buffer);
-		if (hash_req_ctx->iv_buffer)
-			kfree(hash_req_ctx->iv_buffer);
-		if (hash_req_ctx)
-			kfree(hash_req_ctx);
-		ce_dev_unlock();
-		break;
-	case CE_IOC_RNG_CRYPTO:
-		if (!rng_req_ctx) {
-			SS_ERR("input is NULL\n");
-			return -EINVAL;
-		}
-
-		if (rng_req_ctx->key_buffer)
-			kfree(rng_req_ctx->key_buffer);
-
-		if (rng_req_ctx->src_buffer)
-			kfree(rng_req_ctx->src_buffer);
-		if (rng_req_ctx->dst_buffer)
-			kfree(rng_req_ctx->dst_buffer);
-
-		if (rng_req_ctx)
-			kfree(rng_req_ctx);
-
-		ce_dev_unlock();
-		break;
-#endif
-	default:
-		return -EINVAL;
-	}
-
-	return 0;
-}
-
 static int ioctl_aes_crypto(unsigned int cmd, unsigned long arg)
 {
 	crypto_aes_req_ctx_t *aes_req_ctx;
-	int ret;
-	phys_addr_t usr_key_addr;
+	struct ce_owned_bufs owned = { 0 };
+	const void __user *key_usr;
+	const void __user *iv_usr;
 	phys_addr_t usr_dst_addr;
+	int ret;
 
 	SS_DBG("arg_size = 0x%x\n", _IOC_SIZE(cmd));
 	if (_IOC_SIZE(cmd) != sizeof(crypto_aes_req_ctx_t)) {
@@ -486,84 +402,87 @@ static int ioctl_aes_crypto(unsigned int cmd, unsigned long arg)
 	aes_req_ctx = kzalloc(sizeof(crypto_aes_req_ctx_t), GFP_KERNEL);
 	if (!aes_req_ctx) {
 		SS_ERR("kzalloc aes_req_ctx fail\n");
-		ce_dev_unlock();
-		return -ENOMEM;
+		ret = -ENOMEM;
+		goto out_unlock;
 	}
 
-	ret = copy_from_user(aes_req_ctx, (crypto_aes_req_ctx_t *)arg,
-			sizeof(crypto_aes_req_ctx_t));
+	ret = copy_from_user(aes_req_ctx, (const void __user *)arg,
+			     sizeof(crypto_aes_req_ctx_t));
 	if (ret) {
 		SS_ERR("copy_from_user fail\n");
-		ce_release_resources((void *)aes_req_ctx, CE_IOC_AES_CRYPTO);
-		return ret;
+		ret = -EFAULT;
+		goto out_free_ctx;
 	}
-	usr_key_addr = (phys_addr_t)(uintptr_t)aes_req_ctx->key_buffer;
+
 	usr_dst_addr = (phys_addr_t)(uintptr_t)aes_req_ctx->dst_buffer;
-	SS_DBG("usr_key_addr = 0x%px usr_dst_addr = 0x%px\n",
-			(void *)(uintptr_t)usr_key_addr, (void *)(uintptr_t)usr_dst_addr);
-	ret = sunxi_copy_from_user(&aes_req_ctx->key_buffer, aes_req_ctx->key_length);
-	if (ret) {
-		SS_ERR("key_buffer copy_from_user fail\n");
-		ce_release_resources((void *)aes_req_ctx, CE_IOC_AES_CRYPTO);
-		return ret;
-	}
+	key_usr = aes_req_ctx->key_buffer;
+	iv_usr = aes_req_ctx->iv_buf;
 
-	SS_DBG("aes_req_ctx->key_buffer = 0x%px\n", aes_req_ctx->key_buffer);
-	ret = sunxi_copy_from_user(&aes_req_ctx->iv_buf, aes_req_ctx->iv_length);
-	if (ret) {
-		SS_ERR("iv_buffer copy_from_user fail\n");
-		ce_release_resources((void *)aes_req_ctx, CE_IOC_AES_CRYPTO);
-		return ret;
-	}
+	ret = sunxi_copy_from_user(key_usr, &aes_req_ctx->key_buffer,
+				   aes_req_ctx->key_length, &owned);
+	if (ret)
+		goto out_free;
 
-	if (aes_req_ctx->ion_flag) {
-		SS_DBG("src_phy = 0x%lx, dst_phy = 0x%lx\n", aes_req_ctx->src_phy, aes_req_ctx->dst_phy);
-	} else {
-		SS_DBG("aes do copy\n");
-		ret = sunxi_copy_from_user(&aes_req_ctx->src_buffer, aes_req_ctx->src_length);
-		if (ret) {
-			SS_ERR("src_buffer copy_from_user fail\n");
-			ce_release_resources((void *)aes_req_ctx, CE_IOC_AES_CRYPTO);
-			return ret;
-		}
+	ret = sunxi_copy_from_user(iv_usr, &aes_req_ctx->iv_buf,
+				   aes_req_ctx->iv_length, &owned);
+	if (ret)
+		goto out_free;
 
-		ret = sunxi_copy_from_user(&aes_req_ctx->dst_buffer, aes_req_ctx->dst_length);
-		if (ret) {
-			SS_ERR("dst_buffer copy_from_user fail\n");
-			ce_release_resources((void *)aes_req_ctx, CE_IOC_AES_CRYPTO);
-			return ret;
-		}
+	if (!aes_req_ctx->ion_flag) {
+		const void __user *src_usr = aes_req_ctx->src_buffer;
+		const void __user *dst_usr = aes_req_ctx->dst_buffer;
+
+		ret = sunxi_copy_from_user(src_usr, &aes_req_ctx->src_buffer,
+					   aes_req_ctx->src_length, &owned);
+		if (ret)
+			goto out_free;
+
+		ret = sunxi_copy_from_user(dst_usr, &aes_req_ctx->dst_buffer,
+					   aes_req_ctx->dst_length, &owned);
+		if (ret)
+			goto out_free;
 	}
 
 	SS_DBG("do_aes_crypto start\n");
 	ret = do_aes_crypto(aes_req_ctx);
 	if (ret) {
-		ce_release_resources((void *)aes_req_ctx, CE_IOC_AES_CRYPTO);
 		SS_ERR("do_aes_crypto fail\n");
-		return ret;
+		goto out_free;
 	}
 
-	if (aes_req_ctx->ion_flag) {
-	} else {
-		ret = copy_to_user((u8 *)(uintptr_t)usr_dst_addr, aes_req_ctx->dst_buffer, aes_req_ctx->dst_length);
+	if (!aes_req_ctx->ion_flag) {
+		ret = copy_to_user((void __user *)(uintptr_t)usr_dst_addr,
+				   aes_req_ctx->dst_buffer,
+				   aes_req_ctx->dst_length);
 		if (ret) {
-			SS_ERR(" dst_buffer copy_from_user fail\n");
-			ce_release_resources((void *)aes_req_ctx, CE_IOC_AES_CRYPTO);
-			return ret;
+			SS_ERR("copy_to_user fail\n");
+			ret = -EFAULT;
+			goto out_free;
 		}
 	}
 
-	ce_release_resources((void *)aes_req_ctx, CE_IOC_AES_CRYPTO);
+	ret = 0;
 
-	return 0;
+out_free:
+	ce_free_owned_bufs(&owned);
+out_free_ctx:
+	kfree(aes_req_ctx);
+out_unlock:
+	ce_dev_unlock();
+	return ret;
 }
 
 #ifdef SS_SUPPORT_CE_V5
 static int ioctl_rsa_crypto(unsigned int cmd, unsigned long arg)
 {
 	crypto_rsa_req_ctx_t *rsa_req_ctx;
-	int ret;
+	struct ce_owned_bufs owned = { 0 };
+	const void __user *dst_usr;
+	const void __user *sign_usr;
+	const void __user *pkey_usr;
 	phys_addr_t usr_dst_addr;
+	int ret;
+
 	SS_DBG("arg_size = 0x%x\n", _IOC_SIZE(cmd));
 	if (_IOC_SIZE(cmd) != sizeof(crypto_rsa_req_ctx_t)) {
 		SS_DBG("arg_size != sizeof(crypto_rsa_req_ctx_t)\n");
@@ -571,71 +490,79 @@ static int ioctl_rsa_crypto(unsigned int cmd, unsigned long arg)
 	}
 
 	ce_dev_lock();
+
 	rsa_req_ctx = kzalloc(sizeof(crypto_rsa_req_ctx_t), GFP_KERNEL);
 	if (!rsa_req_ctx) {
 		SS_ERR("kzalloc rsa_req_ctx fail\n");
-		ce_dev_unlock();
-		return -ENOMEM;
+		ret = -ENOMEM;
+		goto out_unlock;
 	}
 
-	ret = copy_from_user(rsa_req_ctx, (crypto_rsa_req_ctx_t *)arg,
+	ret = copy_from_user(rsa_req_ctx, (const void __user *)arg,
 			     sizeof(crypto_rsa_req_ctx_t));
 	if (ret) {
 		SS_ERR("copy_from_user fail\n");
-		ce_release_resources((void *)rsa_req_ctx, CE_IOC_RSA_CRYPTO);
-		return ret;
+		ret = -EFAULT;
+		goto out_free_ctx;
 	}
-	usr_dst_addr = (phys_addr_t)rsa_req_ctx->dst_buffer;
-	ret = sunxi_copy_from_user(&rsa_req_ctx->dst_buffer,
-				   rsa_req_ctx->dst_length);
-	if (ret) {
-		SS_ERR("dst_buffer copy_from_user fail\n");
-		ce_release_resources((void *)rsa_req_ctx, CE_IOC_RSA_CRYPTO);
-		return ret;
-	};
 
-	ret = sunxi_copy_from_user(&rsa_req_ctx->sign_buffer,
-				   rsa_req_ctx->sign_length);
-	if (ret) {
-		SS_ERR("sign_buffer copy_from_user fail\n");
-		ce_release_resources((void *)rsa_req_ctx, CE_IOC_RSA_CRYPTO);
-		return ret;
-	};
+	usr_dst_addr = (phys_addr_t)(uintptr_t)rsa_req_ctx->dst_buffer;
+	dst_usr = rsa_req_ctx->dst_buffer;
+	sign_usr = rsa_req_ctx->sign_buffer;
+	pkey_usr = rsa_req_ctx->pkey_buffer;
 
-	ret = sunxi_copy_from_user(&rsa_req_ctx->pkey_buffer,
-				   rsa_req_ctx->pkey_length);
-	if (ret) {
-		SS_ERR("pkey_buffer copy_from_user fail\n");
-		ce_release_resources((void *)rsa_req_ctx, CE_IOC_RSA_CRYPTO);
-		return ret;
-	};
+	ret = sunxi_copy_from_user(dst_usr, &rsa_req_ctx->dst_buffer,
+				   rsa_req_ctx->dst_length, &owned);
+	if (ret)
+		goto out_free;
+
+	ret = sunxi_copy_from_user(sign_usr, &rsa_req_ctx->sign_buffer,
+				   rsa_req_ctx->sign_length, &owned);
+	if (ret)
+		goto out_free;
+
+	ret = sunxi_copy_from_user(pkey_usr, &rsa_req_ctx->pkey_buffer,
+				   rsa_req_ctx->pkey_length, &owned);
+	if (ret)
+		goto out_free;
 
 	SS_DBG("do_rsa_crypto start\n");
 	ret = do_rsa_crypto(rsa_req_ctx);
 	if (ret) {
-		ce_release_resources((void *)rsa_req_ctx, CE_IOC_RSA_CRYPTO);
-		SS_ERR("do_aes_crypto fail\n");
-		return ret;
+		SS_ERR("do_rsa_crypto fail\n");
+		goto out_free;
 	}
 
-	ret = copy_to_user((u8 *)usr_dst_addr, rsa_req_ctx->dst_buffer,
-			   rsa_req_ctx->dst_length);
+	ret = copy_to_user((void __user *)(uintptr_t)usr_dst_addr,
+			   rsa_req_ctx->dst_buffer, rsa_req_ctx->dst_length);
 	if (ret) {
-		SS_ERR(" dst_buffer copy_from_user fail\n");
-		ce_release_resources((void *)rsa_req_ctx, CE_IOC_RSA_CRYPTO);
-		return ret;
+		SS_ERR("copy_to_user fail\n");
+		ret = -EFAULT;
+		goto out_free;
 	}
 
-	ce_release_resources((void *)rsa_req_ctx, CE_IOC_RSA_CRYPTO);
+	ret = 0;
 
-	return 0;
+out_free:
+	ce_free_owned_bufs(&owned);
+out_free_ctx:
+	kfree(rsa_req_ctx);
+out_unlock:
+	ce_dev_unlock();
+	return ret;
 }
 
 static int ioctl_ecc_crypto(unsigned int cmd, unsigned long arg)
 {
 	crypto_ecc_req_ctx_t *ecc_req_ctx;
-	int ret;
+	struct ce_owned_bufs owned = { 0 };
+	const void __user *dst_usr;
+	const void __user *iv_usr;
+	const void __user *key_usr;
+	const void __user *src_usr;
 	phys_addr_t usr_dst_addr;
+	int ret;
+
 	SS_DBG("arg_size = 0x%x\n", _IOC_SIZE(cmd));
 	if (_IOC_SIZE(cmd) != sizeof(crypto_ecc_req_ctx_t)) {
 		SS_DBG("arg_size != sizeof(crypto_ecc_req_ctx_t)\n");
@@ -643,168 +570,179 @@ static int ioctl_ecc_crypto(unsigned int cmd, unsigned long arg)
 	}
 
 	ce_dev_lock();
+
 	ecc_req_ctx = kzalloc(sizeof(crypto_ecc_req_ctx_t), GFP_KERNEL);
 	if (!ecc_req_ctx) {
 		SS_ERR("kzalloc ecc_req_ctx fail\n");
-		ce_dev_unlock();
-		return -ENOMEM;
+		ret = -ENOMEM;
+		goto out_unlock;
 	}
 
-	ret = copy_from_user(ecc_req_ctx, (crypto_ecc_req_ctx_t *)arg,
+	ret = copy_from_user(ecc_req_ctx, (const void __user *)arg,
 			     sizeof(crypto_ecc_req_ctx_t));
 	if (ret) {
 		SS_ERR("copy_from_user fail\n");
-		ce_release_resources((void *)ecc_req_ctx, CE_IOC_ECC_CRYPTO);
-		return ret;
+		ret = -EFAULT;
+		goto out_free_ctx;
 	}
+
 	usr_dst_addr = (phys_addr_t)ecc_req_ctx->dst_buffer;
-	ret = sunxi_copy_from_user(&ecc_req_ctx->dst_buffer,
-				   ecc_req_ctx->dst_length);
-	if (ret) {
-		SS_ERR("dst_buffer copy_from_user fail\n");
-		ce_release_resources((void *)ecc_req_ctx, CE_IOC_ECC_CRYPTO);
-		return ret;
-	};
+	dst_usr = ecc_req_ctx->dst_buffer;
+	iv_usr = ecc_req_ctx->iv_buffer;
+	key_usr = ecc_req_ctx->key_buffer;
+	src_usr = ecc_req_ctx->src_buffer;
 
-	ret = sunxi_copy_from_user(&ecc_req_ctx->iv_buffer,
-				   ecc_req_ctx->iv_length);
-	if (ret) {
-		SS_ERR("iv_buffer copy_from_user fail\n");
-		ce_release_resources((void *)ecc_req_ctx, CE_IOC_ECC_CRYPTO);
-		return ret;
-	};
+	ret = sunxi_copy_from_user(dst_usr, &ecc_req_ctx->dst_buffer,
+				   ecc_req_ctx->dst_length, &owned);
+	if (ret)
+		goto out_free;
 
-	ret = sunxi_copy_from_user(&ecc_req_ctx->key_buffer,
-				   ecc_req_ctx->key_length);
-	if (ret) {
-		SS_ERR("key_buffer copy_from_user fail\n");
-		ce_release_resources((void *)ecc_req_ctx, CE_IOC_ECC_CRYPTO);
-		return ret;
-	};
+	ret = sunxi_copy_from_user(iv_usr, &ecc_req_ctx->iv_buffer,
+				   ecc_req_ctx->iv_length, &owned);
+	if (ret)
+		goto out_free;
 
-	ret = sunxi_copy_from_user(&ecc_req_ctx->src_buffer,
-				   ecc_req_ctx->src_length);
-	if (ret) {
-		SS_ERR("src_buffer copy_from_user fail\n");
-		ce_release_resources((void *)ecc_req_ctx, CE_IOC_ECC_CRYPTO);
-		return ret;
-	};
+	ret = sunxi_copy_from_user(key_usr, &ecc_req_ctx->key_buffer,
+				   ecc_req_ctx->key_length, &owned);
+	if (ret)
+		goto out_free;
+
+	ret = sunxi_copy_from_user(src_usr, &ecc_req_ctx->src_buffer,
+				   ecc_req_ctx->src_length, &owned);
+	if (ret)
+		goto out_free;
 
 	SS_DBG("do_ecc_crypto start\n");
 	ret = do_ecc_crypto(ecc_req_ctx);
 	if (ret) {
-		ce_release_resources((void *)ecc_req_ctx, CE_IOC_ECC_CRYPTO);
 		SS_ERR("do_ecc_crypto fail\n");
-		return ret;
+		goto out_free;
 	}
 
-	ret = copy_to_user((u8 *)usr_dst_addr, ecc_req_ctx->dst_buffer,
-			   ecc_req_ctx->dst_length);
+	ret = copy_to_user((void __user *)(uintptr_t)usr_dst_addr,
+			   ecc_req_ctx->dst_buffer, ecc_req_ctx->dst_length);
 	if (ret) {
-		SS_ERR(" dst_buffer copy_from_user fail\n");
-		ce_release_resources((void *)ecc_req_ctx, CE_IOC_ECC_CRYPTO);
-		return ret;
+		SS_ERR("copy_to_user fail\n");
+		ret = -EFAULT;
+		goto out_free;
 	}
 
-	ce_release_resources((void *)ecc_req_ctx, CE_IOC_ECC_CRYPTO);
-	return 0;
+	ret = 0;
+
+out_free:
+	ce_free_owned_bufs(&owned);
+out_free_ctx:
+	kfree(ecc_req_ctx);
+out_unlock:
+	ce_dev_unlock();
+	return ret;
 }
 
 static int ioctl_hash_crypto(unsigned int cmd, unsigned long arg)
 {
 	crypto_hash_req_ctx_t *hash_req_ctx;
-	int ret;
+	struct ce_owned_bufs owned = { 0 };
 	phys_addr_t usr_dst_addr;
+	int ret;
+
 	SS_DBG("arg_size = 0x%x\n", _IOC_SIZE(cmd));
 	if (_IOC_SIZE(cmd) != sizeof(crypto_hash_req_ctx_t)) {
-		SS_DBG("arg_size != sizeof(crypto_rsa_req_ctx_t)\n");
+		SS_DBG("arg_size != sizeof(crypto_hash_req_ctx_t)\n");
 		return -EINVAL;
 	}
 
 	ce_dev_lock();
+
 	hash_req_ctx = kzalloc(sizeof(crypto_hash_req_ctx_t), GFP_KERNEL);
 	if (!hash_req_ctx) {
 		SS_ERR("kzalloc hash_req_ctx fail\n");
-		ce_dev_unlock();
-		return -ENOMEM;
+		ret = -ENOMEM;
+		goto out_unlock;
 	}
 
-	ret = copy_from_user(hash_req_ctx, (crypto_hash_req_ctx_t *)arg,
+	ret = copy_from_user(hash_req_ctx, (const void __user *)arg,
 			     sizeof(crypto_hash_req_ctx_t));
 	if (ret) {
 		SS_ERR("copy_from_user fail\n");
-		ce_release_resources((void *)hash_req_ctx, CE_IOC_HASH_CRYPTO);
-		return ret;
+		ret = -EFAULT;
+		goto out_free_ctx;
 	}
+
 	usr_dst_addr = (phys_addr_t)(uintptr_t)hash_req_ctx->dst_buffer;
-	ret = sunxi_copy_from_user(&hash_req_ctx->dst_buffer,
-				   hash_req_ctx->dst_length);
-	if (ret) {
-		SS_ERR("dst_buffer copy_from_user fail\n");
-		ce_release_resources((void *)hash_req_ctx, CE_IOC_HASH_CRYPTO);
-		return ret;
+
+	{
+		const void __user *dst_usr = hash_req_ctx->dst_buffer;
+
+		ret = sunxi_copy_from_user(dst_usr,
+					   &hash_req_ctx->dst_buffer,
+					   hash_req_ctx->dst_length, &owned);
 	}
-	if (hash_req_ctx->ion_flag) {
-		;
-	} else {
-		ret = sunxi_copy_from_user(&hash_req_ctx->text_buffer,
-					   hash_req_ctx->text_length);
-		if (ret) {
-			SS_ERR("text_buffer copy_from_user fail\n");
-			ce_release_resources((void *)hash_req_ctx,
-					     CE_IOC_HASH_CRYPTO);
-			return ret;
-		}
+	if (ret)
+		goto out_free;
+
+	if (!hash_req_ctx->ion_flag) {
+		const void __user *text_usr = hash_req_ctx->text_buffer;
+
+		ret = sunxi_copy_from_user(text_usr,
+					   &hash_req_ctx->text_buffer,
+					   hash_req_ctx->text_length, &owned);
+		if (ret)
+			goto out_free;
 	}
+
 	if (hash_req_ctx->key_length) {
-		ret = sunxi_copy_from_user(&hash_req_ctx->key_buffer,
-					   hash_req_ctx->key_length);
-		if (ret) {
-			SS_ERR("hash_buffer copy_from_user fail\n");
-			ce_release_resources((void *)hash_req_ctx,
-					     CE_IOC_HASH_CRYPTO);
-			return ret;
-		}
+		const void __user *key_usr = hash_req_ctx->key_buffer;
+
+		ret = sunxi_copy_from_user(key_usr,
+					   &hash_req_ctx->key_buffer,
+					   hash_req_ctx->key_length, &owned);
+		if (ret)
+			goto out_free;
 	}
 
 	if (hash_req_ctx->iv_length) {
-		ret = sunxi_copy_from_user(&hash_req_ctx->iv_buffer,
-					   hash_req_ctx->iv_length);
-		if (ret) {
-			SS_ERR("iv_buffer copy_from_user fail\n");
-			ce_release_resources((void *)hash_req_ctx,
-					     CE_IOC_HASH_CRYPTO);
-			return ret;
-		}
+		const void __user *iv_usr = hash_req_ctx->iv_buffer;
+
+		ret = sunxi_copy_from_user(iv_usr,
+					   &hash_req_ctx->iv_buffer,
+					   hash_req_ctx->iv_length, &owned);
+		if (ret)
+			goto out_free;
 	}
 
 	SS_DBG("do_hash_crypto start\n");
 	ret = do_hash_crypto(hash_req_ctx);
 	if (ret) {
-		ce_release_resources((void *)hash_req_ctx, CE_IOC_HASH_CRYPTO);
 		SS_ERR("do_hash_crypto fail\n");
-		return ret;
+		goto out_free;
 	}
 
-	ret = copy_to_user((u8 *)(uintptr_t)usr_dst_addr, hash_req_ctx->dst_buffer,
+	ret = copy_to_user((void __user *)(uintptr_t)usr_dst_addr,
+			   hash_req_ctx->dst_buffer,
 			   hash_req_ctx->dst_length);
 	if (ret) {
-		SS_ERR(" dst_buffer copy_from_user fail\n");
-		ce_release_resources((void *)hash_req_ctx, CE_IOC_HASH_CRYPTO);
-		return ret;
+		SS_ERR("copy_to_user fail\n");
+		ret = -EFAULT;
+		goto out_free;
 	}
 
-	ce_release_resources((void *)hash_req_ctx, CE_IOC_HASH_CRYPTO);
+	ret = 0;
 
-	return 0;
+out_free:
+	ce_free_owned_bufs(&owned);
+out_free_ctx:
+	kfree(hash_req_ctx);
+out_unlock:
+	ce_dev_unlock();
+	return ret;
 }
 
 static int ioctl_rng_crypto(unsigned int cmd, unsigned long arg)
 {
 	crypto_rng_req_ctx_t *rng_req_ctx;
-	int ret;
-	phys_addr_t usr_key_addr;
+	struct ce_owned_bufs owned = { 0 };
 	phys_addr_t usr_dst_addr;
+	int ret;
 
 	SS_DBG("arg_size = 0x%x\n", _IOC_SIZE(cmd));
 	if (_IOC_SIZE(cmd) != sizeof(crypto_rng_req_ctx_t)) {
@@ -817,56 +755,65 @@ static int ioctl_rng_crypto(unsigned int cmd, unsigned long arg)
 	rng_req_ctx = kzalloc(sizeof(crypto_rng_req_ctx_t), GFP_KERNEL);
 	if (!rng_req_ctx) {
 		SS_ERR("kzalloc rng_req_ctx fail\n");
-		ce_dev_unlock();
-		return -ENOMEM;
+		ret = -ENOMEM;
+		goto out_unlock;
 	}
 
-	ret = copy_from_user(rng_req_ctx, (crypto_rng_req_ctx_t *)arg,
-			sizeof(crypto_rng_req_ctx_t));
+	ret = copy_from_user(rng_req_ctx, (const void __user *)arg,
+			     sizeof(crypto_rng_req_ctx_t));
 	if (ret) {
 		SS_ERR("copy_from_user fail\n");
-		ce_release_resources((void *)rng_req_ctx, CE_IOC_RNG_CRYPTO);
-		return ret;
+		ret = -EFAULT;
+		goto out_free_ctx;
 	}
 
-	usr_key_addr = (phys_addr_t)(uintptr_t)rng_req_ctx->key_buffer;
 	usr_dst_addr = (phys_addr_t)(uintptr_t)rng_req_ctx->dst_buffer;
-	SS_DBG("usr_key_addr = 0x%px usr_dst_addr = 0x%px\n",
-			(void *)(uintptr_t)usr_key_addr, (void *)(uintptr_t)usr_dst_addr);
 
-	ret = sunxi_copy_from_user(&rng_req_ctx->key_buffer, rng_req_ctx->key_length);
-	if (ret) {
-		SS_ERR("key_buffer copy_from_user fail\n");
-		ce_release_resources((void *)rng_req_ctx, CE_IOC_RNG_CRYPTO);
-		return ret;
-	}
-	SS_DBG("rng_req_ctx->key_buffer = 0x%px\n", rng_req_ctx->key_buffer);
+	{
+		const void __user *key_usr = rng_req_ctx->key_buffer;
 
-	ret = sunxi_copy_from_user(&rng_req_ctx->dst_buffer, rng_req_ctx->dst_length);
-	if (ret) {
-		SS_ERR("dst_buffer copy_from_user fail\n");
-		ce_release_resources((void *)rng_req_ctx, CE_IOC_RNG_CRYPTO);
-		return ret;
+		ret = sunxi_copy_from_user(key_usr,
+					   &rng_req_ctx->key_buffer,
+					   rng_req_ctx->key_length, &owned);
 	}
+	if (ret)
+		goto out_free;
+
+	{
+		const void __user *dst_usr = rng_req_ctx->dst_buffer;
+
+		ret = sunxi_copy_from_user(dst_usr,
+					   &rng_req_ctx->dst_buffer,
+					   rng_req_ctx->dst_length, &owned);
+	}
+	if (ret)
+		goto out_free;
 
 	SS_DBG("do_rng_crypto start\n");
 	ret = do_rng_crypto(rng_req_ctx);
 	if (ret) {
-		ce_release_resources((void *)rng_req_ctx, CE_IOC_RNG_CRYPTO);
 		SS_ERR("do_rng_crypto fail\n");
-		return ret;
+		goto out_free;
 	}
 
-	ret = copy_to_user((u8 *)(uintptr_t)usr_dst_addr, rng_req_ctx->dst_buffer, rng_req_ctx->dst_length);
+	ret = copy_to_user((void __user *)(uintptr_t)usr_dst_addr,
+			   rng_req_ctx->dst_buffer,
+			   rng_req_ctx->dst_length);
 	if (ret) {
-		SS_ERR(" dst_buffer copy_from_user fail\n");
-		ce_release_resources((void *)rng_req_ctx, CE_IOC_RNG_CRYPTO);
-		return ret;
+		SS_ERR("copy_to_user fail\n");
+		ret = -EFAULT;
+		goto out_free;
 	}
 
-	ce_release_resources((void *)rng_req_ctx, CE_IOC_RNG_CRYPTO);
+	ret = 0;
 
-	return 0;
+out_free:
+	ce_free_owned_bufs(&owned);
+out_free_ctx:
+	kfree(rng_req_ctx);
+out_unlock:
+	ce_dev_unlock();
+	return ret;
 }
 #endif
 
