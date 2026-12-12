@@ -27,8 +27,10 @@ int mock_iomap_fail_at;
 int mock_irq_map_fail;
 int mock_request_irq_fail;
 int mock_clk_get_fail_mask;
+int mock_clk_get_null_mask;
 int mock_clk_enable_fail_mask;
 int mock_reset_get_fail;
+int mock_reset_get_null;
 int mock_reset_deassert_fail;
 int mock_class_create_fail;
 int mock_device_create_fail;
@@ -42,6 +44,7 @@ int mock_spin_depth;
 int mock_iomap_calls;
 int mock_iomap_successes;
 int mock_iounmap_calls;
+int mock_unmap_while_irq;
 int mock_irq_requested;
 int mock_irq_freed;
 int mock_node_gets;
@@ -467,6 +470,8 @@ void mock_iounmap(void __iomem *addr)
 {
 	(void)addr;
 	mock_iounmap_calls++;
+	if (mock_irq_requested)
+		mock_unmap_while_irq++;
 	if (mock_iounmap_calls > mock_iomap_successes)
 		mock_fail("iounmap without a successful of_iomap");
 }
@@ -555,6 +560,8 @@ struct clk *mock_of_clk_get_by_name(struct device_node *node, const char *name)
 	for (i = 0; i < CLK_COUNT; i++) {
 		if (strcmp(name, mock_clk_names[i]))
 			continue;
+		if (mock_clk_get_null_mask & (1 << i))
+			return NULL;
 		if (mock_clk_get_fail_mask & (1 << i))
 			return ERR_PTR(-2);
 		if (clk_obtained[i]) {
@@ -651,6 +658,8 @@ struct reset_control *mock_of_reset_control_get(struct device_node *node,
 	(void)node;
 	(void)id;
 
+	if (mock_reset_get_null)
+		return NULL;
 	if (mock_reset_get_fail)
 		return ERR_PTR(-2);
 	mock_reset_gets++;
@@ -761,8 +770,10 @@ void mock_reset(void)
 	mock_irq_map_fail = 0;
 	mock_request_irq_fail = 0;
 	mock_clk_get_fail_mask = 0;
+	mock_clk_get_null_mask = 0;
 	mock_clk_enable_fail_mask = 0;
 	mock_reset_get_fail = 0;
+	mock_reset_get_null = 0;
 	mock_reset_deassert_fail = 0;
 	mock_class_create_fail = 0;
 	mock_device_create_fail = 0;
@@ -776,6 +787,7 @@ void mock_reset(void)
 	mock_iomap_calls = 0;
 	mock_iomap_successes = 0;
 	mock_iounmap_calls = 0;
+	mock_unmap_while_irq = 0;
 	mock_irq_requested = 0;
 	mock_irq_freed = 0;
 	mock_node_gets = 0;

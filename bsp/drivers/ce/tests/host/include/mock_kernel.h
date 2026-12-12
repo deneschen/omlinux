@@ -11,6 +11,7 @@
 #ifndef MOCK_KERNEL_H
 #define MOCK_KERNEL_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -360,9 +361,11 @@ extern int mock_get_user_fail;
 extern int mock_iomap_fail_at;
 extern int mock_irq_map_fail;
 extern int mock_request_irq_fail;
-extern int mock_clk_get_fail_mask;	/* bit per clock index */
+extern int mock_clk_get_fail_mask;	/* bit per clock index, ERR_PTR */
+extern int mock_clk_get_null_mask;	/* bit per clock index, NULL */
 extern int mock_clk_enable_fail_mask;	/* bit per clock index */
 extern int mock_reset_get_fail;
+extern int mock_reset_get_null;
 extern int mock_reset_deassert_fail;
 extern int mock_class_create_fail;
 extern int mock_device_create_fail;
@@ -386,6 +389,7 @@ extern int mock_spin_depth;
 extern int mock_iomap_calls;
 extern int mock_iomap_successes;
 extern int mock_iounmap_calls;
+extern int mock_unmap_while_irq;	/* iounmap calls with an IRQ registered */
 extern int mock_irq_requested;
 extern int mock_irq_freed;
 extern int mock_node_gets;

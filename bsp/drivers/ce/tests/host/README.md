@@ -19,8 +19,10 @@ make verbose        # 显示每个用例名
 - `copy_from_user` 部分失败、`copy_to_user` 失败时的缓冲区所有权与返回值。
 - 驱动只 `kfree` 自己分配的内存；检测用户指针释放、重复释放和泄漏。
 - `sunxi_ce_hw_init` 各阶段失败时按逆序关闭时钟、复位、映射和中断。
+- 必需时钟或复位返回 NULL 时初始化失败；可选时钟允许缺失。
+- `free_irq` 先于 `iounmap`，中断停止后才解除寄存器映射。
 - `sunxi_ce_setup_cdev` / `sunxi_ce_exit_cdev` / module init/exit 的失败展开与释放顺序。
-- 通道申请的 `put_user` 失败回收，以及 `CE_IOC_FREE` 的 channel_id 范围校验。
+- 通道申请的 `put_user` 失败回收，五个 crypto ioctl 与 `CE_IOC_FREE` 的 channel_id 范围校验。
 
 ## 对旧版本取基线
 
@@ -31,4 +33,4 @@ git show <baseline-commit>:bsp/drivers/ce/sunxi_ce_cdev.c > /tmp/sunxi_ce_cdev_b
 make check CDEV_SRC=/tmp/sunxi_ce_cdev_baseline.c
 ```
 
-基线版本预期大量失败；当前版本必须 59/59 通过。
+基线版本预期大量失败；当前版本必须 63/63 通过。

@@ -31,9 +31,11 @@
 
 int mock_do_result;
 int mock_do_mutate_iv;
+int mock_channel_seen = -99;
 
 int do_aes_crypto(crypto_aes_req_ctx_t *req)
 {
+	mock_channel_seen = req->channel_id;
 	if (mock_do_mutate_iv)
 		req->iv_buf = req->dst_buffer + 1;
 	return mock_do_result;
@@ -41,25 +43,25 @@ int do_aes_crypto(crypto_aes_req_ctx_t *req)
 
 int do_rsa_crypto(crypto_rsa_req_ctx_t *req)
 {
-	(void)req;
+	mock_channel_seen = req->channel_id;
 	return mock_do_result;
 }
 
 int do_ecc_crypto(crypto_ecc_req_ctx_t *req)
 {
-	(void)req;
+	mock_channel_seen = req->channel_id;
 	return mock_do_result;
 }
 
 int do_hash_crypto(crypto_hash_req_ctx_t *req)
 {
-	(void)req;
+	mock_channel_seen = req->channel_id;
 	return mock_do_result;
 }
 
 int do_rng_crypto(crypto_rng_req_ctx_t *req)
 {
-	(void)req;
+	mock_channel_seen = req->channel_id;
 	return mock_do_result;
 }
 
@@ -349,6 +351,49 @@ static void case_channel_roundtrip(void)
 		mock_fail("channel %d not released", slot);
 }
 
+static void expect_invalid_channel(const char *tag, unsigned int cmd, void *req,
+				   int channel_id)
+{
+	long ret;
+
+	init_requests();
+	switch (cmd) {
+	case CE_IOC_AES_CRYPTO:
+		aes_req.channel_id = channel_id;
+		break;
+	case CE_IOC_RSA_CRYPTO:
+		rsa_req.channel_id = channel_id;
+		break;
+	case CE_IOC_ECC_CRYPTO:
+		ecc_req.channel_id = channel_id;
+		break;
+	case CE_IOC_HASH_CRYPTO:
+		hash_req.channel_id = channel_id;
+		break;
+	case CE_IOC_RNG_CRYPTO:
+		rng_req.channel_id = channel_id;
+		break;
+	}
+
+	mock_channel_seen = -99;
+	ret = sunxi_ce_ioctl(NULL, cmd, (unsigned long)(uintptr_t)req);
+	if (ret != -EINVAL)
+		mock_fail("%s accepted invalid channel id %d (ret %ld)",
+			  tag, channel_id, ret);
+	if (mock_channel_seen != -99)
+		mock_fail("%s forwarded invalid channel id %d to v5",
+			  tag, channel_id);
+}
+
+static void case_invalid_channel_rejected(void)
+{
+	expect_invalid_channel("aes", CE_IOC_AES_CRYPTO, &aes_req, SS_FLOW_NUM);
+	expect_invalid_channel("rsa", CE_IOC_RSA_CRYPTO, &rsa_req, -1);
+	expect_invalid_channel("ecc", CE_IOC_ECC_CRYPTO, &ecc_req, SS_FLOW_NUM);
+	expect_invalid_channel("hash", CE_IOC_HASH_CRYPTO, &hash_req, -1);
+	expect_invalid_channel("rng", CE_IOC_RNG_CRYPTO, &rng_req, SS_FLOW_NUM);
+}
+
 /* ------------------------------------------------------------ hw cases */
 
 static sunxi_ce_cdev_t hw_cdev;
@@ -388,6 +433,8 @@ static void case_hw_init_success(void)
 	ret = sunxi_ce_hw_exit();
 	if (ret)
 		mock_fail("hw_exit returned %ld", ret);
+	if (mock_unmap_while_irq)
+		mock_fail("iounmap before free_irq");
 }
 
 static void case_hw_init_irq_fail(void)
@@ -409,6 +456,27 @@ static void case_hw_init_ce_clk_fail(void)
 	hw_prepare();
 	mock_clk_get_fail_mask = 1 << MOCK_CLK_CE;
 	expect_hw_init_fail("ce_clk acquisition failure");
+}
+
+static void case_hw_init_ce_clk_null(void)
+{
+	hw_prepare();
+	mock_clk_get_null_mask = 1 << MOCK_CLK_CE;
+	expect_hw_init_fail("ce_clk NULL acquisition result");
+}
+
+static void case_hw_init_bus_clk_null(void)
+{
+	hw_prepare();
+	mock_clk_get_null_mask = 1 << MOCK_CLK_BUS;
+	expect_hw_init_fail("bus_clk NULL acquisition result");
+}
+
+static void case_hw_init_reset_null(void)
+{
+	hw_prepare();
+	mock_reset_get_null = 1;
+	expect_hw_init_fail("reset NULL acquisition result");
 }
 
 static void case_hw_init_bus_clk_fail(void)
@@ -580,6 +648,8 @@ int main(int argc, char **argv)
 	run_case("channel: invalid id is rejected without OOB write",
 		 case_channel_free_bad_id);
 	run_case("channel: request/free roundtrip", case_channel_roundtrip);
+	run_case("channel: invalid id is rejected for every crypto ioctl",
+		 case_invalid_channel_rejected);
 
 	run_case("hw: init success maps once and exit unwinds",
 		 case_hw_init_success);
@@ -587,6 +657,12 @@ int main(int argc, char **argv)
 	run_case("hw: of_iomap failure unwinds", case_hw_init_iomap_fail);
 	run_case("hw: ce_clk acquisition failure unwinds",
 		 case_hw_init_ce_clk_fail);
+	run_case("hw: ce_clk NULL is treated as failure",
+		 case_hw_init_ce_clk_null);
+	run_case("hw: bus_clk NULL is treated as failure",
+		 case_hw_init_bus_clk_null);
+	run_case("hw: reset NULL is treated as failure",
+		 case_hw_init_reset_null);
 	run_case("hw: bus_clk enable failure unwinds",
 		 case_hw_init_bus_clk_fail);
 	run_case("hw: ce_clk enable failure unwinds",
