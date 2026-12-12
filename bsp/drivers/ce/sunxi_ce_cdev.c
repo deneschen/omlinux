@@ -486,6 +486,7 @@ static int ioctl_aes_crypto(unsigned int cmd, unsigned long arg)
 	aes_req_ctx = kzalloc(sizeof(crypto_aes_req_ctx_t), GFP_KERNEL);
 	if (!aes_req_ctx) {
 		SS_ERR("kzalloc aes_req_ctx fail\n");
+		ce_dev_unlock();
 		return -ENOMEM;
 	}
 
@@ -573,6 +574,7 @@ static int ioctl_rsa_crypto(unsigned int cmd, unsigned long arg)
 	rsa_req_ctx = kzalloc(sizeof(crypto_rsa_req_ctx_t), GFP_KERNEL);
 	if (!rsa_req_ctx) {
 		SS_ERR("kzalloc rsa_req_ctx fail\n");
+		ce_dev_unlock();
 		return -ENOMEM;
 	}
 
@@ -644,6 +646,7 @@ static int ioctl_ecc_crypto(unsigned int cmd, unsigned long arg)
 	ecc_req_ctx = kzalloc(sizeof(crypto_ecc_req_ctx_t), GFP_KERNEL);
 	if (!ecc_req_ctx) {
 		SS_ERR("kzalloc ecc_req_ctx fail\n");
+		ce_dev_unlock();
 		return -ENOMEM;
 	}
 
@@ -722,6 +725,7 @@ static int ioctl_hash_crypto(unsigned int cmd, unsigned long arg)
 	hash_req_ctx = kzalloc(sizeof(crypto_hash_req_ctx_t), GFP_KERNEL);
 	if (!hash_req_ctx) {
 		SS_ERR("kzalloc hash_req_ctx fail\n");
+		ce_dev_unlock();
 		return -ENOMEM;
 	}
 
@@ -813,6 +817,7 @@ static int ioctl_rng_crypto(unsigned int cmd, unsigned long arg)
 	rng_req_ctx = kzalloc(sizeof(crypto_rng_req_ctx_t), GFP_KERNEL);
 	if (!rng_req_ctx) {
 		SS_ERR("kzalloc rng_req_ctx fail\n");
+		ce_dev_unlock();
 		return -ENOMEM;
 	}
 
