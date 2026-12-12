@@ -1,0 +1,3 @@
+#ifndef _SUNXI_SECURITY_SYSTEM_REG_H_
+#define _SUNXI_SECURITY_SYSTEM_REG_H_
+#endif
