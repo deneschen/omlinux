@@ -832,9 +832,10 @@ static long sunxi_ce_ioctl(struct file *file, unsigned int cmd, unsigned long ar
 			return -EAGAIN;
 		}
 		SS_DBG("channel_id = %d\n", channel_id);
-		ret = put_user(channel_id, (int *)arg);
+		ret = put_user(channel_id, (int __user *)arg);
 		if (ret < 0) {
 			SS_ERR("Failed to put_user\n");
+			sunxi_ce_channel_free(channel_id);
 			return ret;
 		}
 
@@ -842,10 +843,14 @@ static long sunxi_ce_ioctl(struct file *file, unsigned int cmd, unsigned long ar
 	}
 	case CE_IOC_FREE:
 	{
-		ret = get_user(channel_id, (int *)arg);
+		ret = get_user(channel_id, (int __user *)arg);
 		if (ret < 0) {
 			SS_ERR("Failed to get_user\n");
 			return ret;
+		}
+		if (channel_id < 0 || channel_id >= SS_FLOW_NUM) {
+			SS_ERR("Invalid channel id %d\n", channel_id);
+			return -EINVAL;
 		}
 		sunxi_ce_channel_free(channel_id);
 
