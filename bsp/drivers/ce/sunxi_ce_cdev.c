@@ -86,7 +86,7 @@ int ce_get_hardware_random(u8 *dst, u32 dlen, int flag)
 /* Requeset the resource: IRQ, mem */
 static int sunxi_ce_res_request(sunxi_ce_cdev_t *p_cdev)
 {
-	int ret = 0;
+	int ret;
 	struct device_node *pnode = p_cdev->pnode;
 
 	p_cdev->irq = irq_of_parse_and_map(pnode, SS_RES_INDEX);
@@ -99,16 +99,9 @@ static int sunxi_ce_res_request(sunxi_ce_cdev_t *p_cdev)
 			sunxi_ce_irq_handler, 0, p_cdev->dev_name, p_cdev);
 	if (ret != 0) {
 		SS_ERR("Cannot request IRQ\n");
+		p_cdev->irq = 0;
 		return ret;
 	}
-
-#if IS_ENABLED(CONFIG_OF)
-	p_cdev->base_addr = of_iomap(pnode, SS_RES_INDEX);
-	if (p_cdev->base_addr == NULL) {
-		SS_ERR("Unable to remap IO\n");
-		return -ENXIO;
-	}
-#endif
 
 	return 0;
 }
@@ -116,12 +109,18 @@ static int sunxi_ce_res_request(sunxi_ce_cdev_t *p_cdev)
 /* Release the resource: IRQ, mem */
 static int sunxi_ce_res_release(sunxi_ce_cdev_t *p_cdev)
 {
-	if (p_cdev->base_addr)
+	if (p_cdev->base_addr) {
 		iounmap(p_cdev->base_addr);
-	if (p_cdev->irq)
+		p_cdev->base_addr = NULL;
+	}
+	if (p_cdev->irq) {
 		free_irq(p_cdev->irq, p_cdev);
-	if (p_cdev->pnode)
+		p_cdev->irq = 0;
+	}
+	if (p_cdev->pnode) {
 		of_node_put(p_cdev->pnode);
+		p_cdev->pnode = NULL;
+	}
 	return 0;
 }
 
@@ -131,13 +130,16 @@ static s32 sunxi_get_ce_device_node(struct device_node **pnode, void __iomem **b
 	*pnode = of_find_compatible_node(NULL, NULL, compatible);
 	if (IS_ERR_OR_NULL(*pnode)) {
 		SS_ERR("Failed to find \"%s\" in dts.\n", compatible);
+		*pnode = NULL;
 		return -EINVAL;
 	}
 
 	*base = of_iomap(*pnode, 0);  /* reg[0] must be accessible. */
 	if (*base == NULL) {
 		SS_ERR("Unable to remap IO\n");
-		return -2;
+		of_node_put(*pnode);
+		*pnode = NULL;
+		return -ENXIO;
 	}
 	SS_DBG("Base addr of \"%s\" is %p\n", compatible, *base);
 	return 0;
@@ -153,39 +155,47 @@ static int sunxi_ce_hw_init(sunxi_ce_cdev_t *p_cdev)
 	ret = sunxi_get_ce_device_node(&p_cdev->pnode, &p_cdev->base_addr, SUNXI_CE_DEV_NODE_NAME);
 	if (ret) {
 		SS_ERR("sunxi_get_ce_device_node fail, return %x\n", ret);
-		return -EINVAL;
+		return ret;
 	}
 
-	/* get src clk reg */
+	/* get src clk reg, optional */
 	p_cdev->pclk = of_clk_get_by_name(p_cdev->pnode, "clk_src");
 	if (IS_ERR_OR_NULL(p_cdev->pclk)) {
 		pr_warn("Unable to get src clock\n");
+		p_cdev->pclk = NULL;
 	}
 
 	/* get ce clk reg */
 	p_cdev->ce_clk = of_clk_get_by_name(p_cdev->pnode, "ce_clk");
 	if (IS_ERR_OR_NULL(p_cdev->ce_clk)) {
 		SS_ERR("Fail to get module clk\n");
-		return PTR_ERR(p_cdev->ce_clk);
+		ret = PTR_ERR(p_cdev->ce_clk);
+		p_cdev->ce_clk = NULL;
+		goto err_put_clks;
 	}
 
 	/* get bus ce reg */
 	p_cdev->bus_clk = of_clk_get_by_name(p_cdev->pnode, "bus_ce");
 	if (IS_ERR_OR_NULL(p_cdev->bus_clk)) {
 		SS_ERR("Fail to get bus clk\n");
-		return PTR_ERR(p_cdev->bus_clk);
+		ret = PTR_ERR(p_cdev->bus_clk);
+		p_cdev->bus_clk = NULL;
+		goto err_put_clks;
 	}
 
-	/* get mbus ce reg */
+	/* get mbus ce reg, optional */
 	p_cdev->mbus_clk = of_clk_get_by_name(p_cdev->pnode, "mbus_ce");
 	if (IS_ERR_OR_NULL(p_cdev->mbus_clk)) {
-		pr_warn("Fail to get bus clk\n");
+		pr_warn("Fail to get mbus clk\n");
+		p_cdev->mbus_clk = NULL;
 	}
 
-	/* get ce sys clk reg */
+	/* get ce sys clk reg, optional */
 	p_cdev->ce_sys_clk = of_clk_get_by_name(p_cdev->pnode, "ce_sys_clk");
-	if (IS_ERR_OR_NULL(p_cdev->ce_sys_clk))
+	if (IS_ERR_OR_NULL(p_cdev->ce_sys_clk)) {
 		SS_ERR("Fail to get module ce sys clk\n");
+		p_cdev->ce_sys_clk = NULL;
+	}
 
 #ifndef SET_CE_CLKFRE_MODE2
 	/* get ce need configure clk */
@@ -197,15 +207,18 @@ static int sunxi_ce_hw_init(sunxi_ce_cdev_t *p_cdev)
 	SS_DBG("The clk freq: %d\n", gen_clkrate);
 #endif
 	p_cdev->reset = of_reset_control_get(p_cdev->pnode, NULL);
-	if (IS_ERR(p_cdev->reset)) {
+	if (IS_ERR_OR_NULL(p_cdev->reset)) {
 		SS_ERR("Fail to get reset clk\n");
-		return PTR_ERR(p_cdev->reset);
+		ret = PTR_ERR(p_cdev->reset);
+		p_cdev->reset = NULL;
+		goto err_put_clks;
 	}
 
 	/* deassert ce reset */
 	if (reset_control_deassert(p_cdev->reset)) {
 		SS_ERR("Couldn't deassert reset\n");
-		return -EBUSY;
+		ret = -EBUSY;
+		goto err_put_reset;
 	}
 
 	if (!IS_ERR_OR_NULL(p_cdev->pclk)) {
@@ -216,30 +229,40 @@ static int sunxi_ce_hw_init(sunxi_ce_cdev_t *p_cdev)
 	/* enable ce gating */
 	if (clk_prepare_enable(p_cdev->bus_clk)) {
 		SS_ERR("Couldn't enable bus gating\n");
-		return -EBUSY;
+		ret = -EBUSY;
+		goto err_assert_reset;
 	}
 
 	/* enable ce clk */
 	if (clk_prepare_enable(p_cdev->ce_clk)) {
 		SS_ERR("Couldn't enable ce clock\n");
-		return -EBUSY;
+		ret = -EBUSY;
+		goto err_disable_bus;
 	}
 
 	/* enable ce mbus_clock */
 	if (!IS_ERR_OR_NULL(p_cdev->mbus_clk)) {
 		if (clk_prepare_enable(p_cdev->mbus_clk)) {
 			SS_ERR("Couldn't enable ce mbus clock\n");
-			return -EBUSY;
+			ret = -EBUSY;
+			goto err_disable_ce;
 		}
 	}
 
 	/* enable ce sys clk */
 	if (!IS_ERR_OR_NULL(p_cdev->ce_sys_clk)) {
-		if (clk_prepare_enable(p_cdev->ce_sys_clk))
+		if (clk_prepare_enable(p_cdev->ce_sys_clk)) {
 			SS_ERR("Couldn't enable ce sys clock\n");
+			ret = -EBUSY;
+			goto err_disable_mbus;
+		}
 	}
 
-	sunxi_ce_res_request(p_cdev);
+	ret = sunxi_ce_res_request(p_cdev);
+	if (ret) {
+		SS_ERR("sunxi_ce_res_request fail, return %d\n", ret);
+		goto err_disable_sys;
+	}
 
 #ifdef CE_DBL_ENT_SRC_EN
 	/* TRNG double entropy should be enabled when ce is enabled */
@@ -247,21 +270,79 @@ static int sunxi_ce_hw_init(sunxi_ce_cdev_t *p_cdev)
 #endif
 
 	return 0;
+
+err_disable_sys:
+	if (!IS_ERR_OR_NULL(p_cdev->ce_sys_clk))
+		clk_disable_unprepare(p_cdev->ce_sys_clk);
+err_disable_mbus:
+	if (!IS_ERR_OR_NULL(p_cdev->mbus_clk))
+		clk_disable_unprepare(p_cdev->mbus_clk);
+err_disable_ce:
+	clk_disable_unprepare(p_cdev->ce_clk);
+err_disable_bus:
+	clk_disable_unprepare(p_cdev->bus_clk);
+err_assert_reset:
+	reset_control_assert(p_cdev->reset);
+err_put_reset:
+	reset_control_put(p_cdev->reset);
+	p_cdev->reset = NULL;
+err_put_clks:
+	if (!IS_ERR_OR_NULL(p_cdev->ce_sys_clk)) {
+		clk_put(p_cdev->ce_sys_clk);
+		p_cdev->ce_sys_clk = NULL;
+	}
+	if (!IS_ERR_OR_NULL(p_cdev->mbus_clk)) {
+		clk_put(p_cdev->mbus_clk);
+		p_cdev->mbus_clk = NULL;
+	}
+	if (!IS_ERR_OR_NULL(p_cdev->bus_clk)) {
+		clk_put(p_cdev->bus_clk);
+		p_cdev->bus_clk = NULL;
+	}
+	if (!IS_ERR_OR_NULL(p_cdev->ce_clk)) {
+		clk_put(p_cdev->ce_clk);
+		p_cdev->ce_clk = NULL;
+	}
+	if (!IS_ERR_OR_NULL(p_cdev->pclk)) {
+		clk_put(p_cdev->pclk);
+		p_cdev->pclk = NULL;
+	}
+	sunxi_ce_res_release(p_cdev);
+	return ret;
 }
 
 static int sunxi_ce_hw_exit(void)
 {
-	if (!IS_ERR_OR_NULL(ce_cdev->ce_sys_clk))
+	if (!IS_ERR_OR_NULL(ce_cdev->ce_sys_clk)) {
 		clk_disable_unprepare(ce_cdev->ce_sys_clk);
-	if (!IS_ERR_OR_NULL(ce_cdev->mbus_clk))
+		clk_put(ce_cdev->ce_sys_clk);
+		ce_cdev->ce_sys_clk = NULL;
+	}
+	if (!IS_ERR_OR_NULL(ce_cdev->mbus_clk)) {
 		clk_disable_unprepare(ce_cdev->mbus_clk);
-	if (!IS_ERR_OR_NULL(ce_cdev->ce_clk))
+		clk_put(ce_cdev->mbus_clk);
+		ce_cdev->mbus_clk = NULL;
+	}
+	if (!IS_ERR_OR_NULL(ce_cdev->ce_clk)) {
 		clk_disable_unprepare(ce_cdev->ce_clk);
-	if (!IS_ERR_OR_NULL(ce_cdev->bus_clk))
+		clk_put(ce_cdev->ce_clk);
+		ce_cdev->ce_clk = NULL;
+	}
+	if (!IS_ERR_OR_NULL(ce_cdev->bus_clk)) {
 		clk_disable_unprepare(ce_cdev->bus_clk);
+		clk_put(ce_cdev->bus_clk);
+		ce_cdev->bus_clk = NULL;
+	}
+	if (!IS_ERR_OR_NULL(ce_cdev->pclk)) {
+		clk_put(ce_cdev->pclk);
+		ce_cdev->pclk = NULL;
+	}
 
-	if (!IS_ERR_OR_NULL(ce_cdev->reset))
+	if (!IS_ERR_OR_NULL(ce_cdev->reset)) {
 		reset_control_assert(ce_cdev->reset);
+		reset_control_put(ce_cdev->reset);
+		ce_cdev->reset = NULL;
+	}
 
 	sunxi_ce_res_release(ce_cdev);
 	return 0;
