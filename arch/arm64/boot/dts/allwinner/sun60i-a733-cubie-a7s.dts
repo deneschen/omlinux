@@ -843,10 +843,37 @@
 	hysteresis = <2000>;
 };
 
+/*
+ * J7 fan curve.  Each active trip raises the fan by one cooling level:
+ * 50 C -> level 1, 60 C -> 2, 67 C -> 3, 72 C -> 4 (full speed).  The
+ * step_wise governor keeps a level until the zone falls 5 C below its trip
+ * (trip hysteresis), so the fan does not start and stop on sensor noise.
+ * The fan starts from standstill at level 1 (50/255) but not at 25/255.
+ */
 &cpul_threshold{
 	type = "active";
-	temperature = <60000>;
-	hysteresis = <2000>;
+	temperature = <50000>;
+	hysteresis = <5000>;
+};
+
+&cpul_trips {
+	cpul_fan2: fan-2 {
+		temperature = <60000>;
+		type = "active";
+		hysteresis = <5000>;
+	};
+
+	cpul_fan3: fan-3 {
+		temperature = <67000>;
+		type = "active";
+		hysteresis = <5000>;
+	};
+
+	cpul_fan4: fan-4 {
+		temperature = <72000>;
+		type = "active";
+		hysteresis = <5000>;
+	};
 };
 
 &cpul_thermal_zone {
@@ -859,7 +886,25 @@
 
 		map1 {
 			trip = <&cpul_threshold>;
-			cooling-device = <&fan0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			cooling-device = <&fan0 0 1>;
+			contribution = <1024>;
+		};
+
+		map2 {
+			trip = <&cpul_fan2>;
+			cooling-device = <&fan0 1 2>;
+			contribution = <1024>;
+		};
+
+		map3 {
+			trip = <&cpul_fan3>;
+			cooling-device = <&fan0 2 3>;
+			contribution = <1024>;
+		};
+
+		map4 {
+			trip = <&cpul_fan4>;
+			cooling-device = <&fan0 3 4>;
 			contribution = <1024>;
 		};
 	};
@@ -870,10 +915,31 @@
 	hysteresis = <2000>;
 };
 
+/* Same fan curve as cpul_thermal_zone; the hotter zone sets the level. */
 &cpub_threshold{
 	type = "active";
-	temperature = <60000>;
-	hysteresis = <2000>;
+	temperature = <50000>;
+	hysteresis = <5000>;
+};
+
+&cpub_trips {
+	cpub_fan2: fan-2 {
+		temperature = <60000>;
+		type = "active";
+		hysteresis = <5000>;
+	};
+
+	cpub_fan3: fan-3 {
+		temperature = <67000>;
+		type = "active";
+		hysteresis = <5000>;
+	};
+
+	cpub_fan4: fan-4 {
+		temperature = <72000>;
+		type = "active";
+		hysteresis = <5000>;
+	};
 };
 
 &cpub_thermal_zone {
@@ -886,7 +952,25 @@
 
 		map1 {
 			trip = <&cpub_threshold>;
-			cooling-device = <&fan0 2 THERMAL_NO_LIMIT>;
+			cooling-device = <&fan0 0 1>;
+			contribution = <1024>;
+		};
+
+		map2 {
+			trip = <&cpub_fan2>;
+			cooling-device = <&fan0 1 2>;
+			contribution = <1024>;
+		};
+
+		map3 {
+			trip = <&cpub_fan3>;
+			cooling-device = <&fan0 2 3>;
+			contribution = <1024>;
+		};
+
+		map4 {
+			trip = <&cpub_fan4>;
+			cooling-device = <&fan0 3 4>;
 			contribution = <1024>;
 		};
 	};
