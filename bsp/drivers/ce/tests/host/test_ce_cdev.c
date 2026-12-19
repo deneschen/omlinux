@@ -32,6 +32,46 @@
 int mock_do_result;
 int mock_do_mutate_iv;
 int mock_channel_seen = -99;
+static int mock_hwrng_registered;
+static int mock_hwrng_register_fail;
+static int mock_hwrng_register_calls;
+static int mock_hwrng_unregister_calls;
+
+static void mock_hwrng_reset(void)
+{
+	mock_hwrng_registered = 0;
+	mock_hwrng_register_fail = 0;
+	mock_hwrng_register_calls = 0;
+	mock_hwrng_unregister_calls = 0;
+}
+
+int sunxi_register_hwrng(sunxi_ce_cdev_t *ce_dev)
+{
+	(void)ce_dev;
+
+	mock_hwrng_register_calls++;
+	if (mock_hwrng_register_fail)
+		return -EIO;
+	if (mock_hwrng_registered)
+		mock_fail("hwrng registered twice");
+	mock_hwrng_registered = 1;
+	return 0;
+}
+
+void sunxi_unregister_hwrng(sunxi_ce_cdev_t *ce_dev)
+{
+	(void)ce_dev;
+
+	mock_hwrng_unregister_calls++;
+	if (!mock_hwrng_registered) {
+		mock_fail("hwrng unregistered without registration");
+		return;
+	}
+	if (mock_irq_requested != 1 || mock_enabled_depth == 0 ||
+	    mock_iounmap_calls != 0)
+		mock_fail("hwrng unregistered after hardware teardown");
+	mock_hwrng_registered = 0;
+}
 
 int do_aes_crypto(crypto_aes_req_ctx_t *req)
 {
@@ -88,10 +128,13 @@ static void run_case(const char *name, case_fn fn)
 	int failed_before;
 
 	mock_reset();
+	mock_hwrng_reset();
 	printf("[CASE] %s\n", name);
 	failed_before = mock_failures;
 	fn();
 	mock_check_clean();
+	if (mock_hwrng_registered)
+		mock_fail("hwrng left registered after case");
 	if (mock_failures != failed_before) {
 		printf("[FAIL] %s (%d failed checks)\n", name,
 		       mock_failures - failed_before);
@@ -101,6 +144,7 @@ static void run_case(const char *name, case_fn fn)
 	}
 	cases_total++;
 	mock_reset();
+	mock_hwrng_reset();
 }
 
 /* -------------------------------------------------------- user buffers */
@@ -385,13 +429,83 @@ static void expect_invalid_channel(const char *tag, unsigned int cmd, void *req,
 			  tag, channel_id);
 }
 
+static void expect_valid_channel(const char *tag, unsigned int cmd, void *req,
+				 int channel_id)
+{
+	long ret;
+
+	init_requests();
+	switch (cmd) {
+	case CE_IOC_AES_CRYPTO:
+		aes_req.channel_id = channel_id;
+		break;
+	case CE_IOC_RSA_CRYPTO:
+		rsa_req.channel_id = channel_id;
+		break;
+	case CE_IOC_ECC_CRYPTO:
+		ecc_req.channel_id = channel_id;
+		break;
+	case CE_IOC_HASH_CRYPTO:
+		hash_req.channel_id = channel_id;
+		break;
+	case CE_IOC_RNG_CRYPTO:
+		rng_req.channel_id = channel_id;
+		break;
+	}
+
+	mock_channel_seen = -99;
+	ret = sunxi_ce_ioctl(NULL, cmd, (unsigned long)(uintptr_t)req);
+	if (ret) {
+		mock_fail("%s rejected valid channel id %d (ret %ld)",
+			  tag, channel_id, ret);
+		return;
+	}
+	if (mock_channel_seen != channel_id)
+		mock_fail("%s did not forward valid channel id %d",
+			  tag, channel_id);
+}
+
 static void case_invalid_channel_rejected(void)
 {
-	expect_invalid_channel("aes", CE_IOC_AES_CRYPTO, &aes_req, SS_FLOW_NUM);
-	expect_invalid_channel("rsa", CE_IOC_RSA_CRYPTO, &rsa_req, -1);
-	expect_invalid_channel("ecc", CE_IOC_ECC_CRYPTO, &ecc_req, SS_FLOW_NUM);
-	expect_invalid_channel("hash", CE_IOC_HASH_CRYPTO, &hash_req, -1);
-	expect_invalid_channel("rng", CE_IOC_RNG_CRYPTO, &rng_req, SS_FLOW_NUM);
+	struct {
+		const char *tag;
+		unsigned int cmd;
+		void *req;
+	} cases[] = {
+		{ "aes", CE_IOC_AES_CRYPTO, &aes_req },
+		{ "rsa", CE_IOC_RSA_CRYPTO, &rsa_req },
+		{ "ecc", CE_IOC_ECC_CRYPTO, &ecc_req },
+		{ "hash", CE_IOC_HASH_CRYPTO, &hash_req },
+		{ "rng", CE_IOC_RNG_CRYPTO, &rng_req },
+	};
+	unsigned int i;
+
+	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		expect_invalid_channel(cases[i].tag, cases[i].cmd,
+				       cases[i].req, -1);
+		expect_invalid_channel(cases[i].tag, cases[i].cmd,
+				       cases[i].req, SS_FLOW_NUM);
+	}
+}
+
+static void case_valid_channel_forwarded(void)
+{
+	struct {
+		const char *tag;
+		unsigned int cmd;
+		void *req;
+	} cases[] = {
+		{ "aes", CE_IOC_AES_CRYPTO, &aes_req },
+		{ "rsa", CE_IOC_RSA_CRYPTO, &rsa_req },
+		{ "ecc", CE_IOC_ECC_CRYPTO, &ecc_req },
+		{ "hash", CE_IOC_HASH_CRYPTO, &hash_req },
+		{ "rng", CE_IOC_RNG_CRYPTO, &rng_req },
+	};
+	unsigned int i;
+
+	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+		expect_valid_channel(cases[i].tag, cases[i].cmd,
+				     cases[i].req, SS_FLOW_NUM - 1);
 }
 
 /* ------------------------------------------------------------ hw cases */
@@ -435,6 +549,8 @@ static void case_hw_init_success(void)
 		mock_fail("hw_exit returned %ld", ret);
 	if (mock_unmap_while_irq)
 		mock_fail("iounmap before free_irq");
+	if (mock_irq_requested != 0)
+		mock_fail("IRQ still registered after hw_exit");
 }
 
 static void case_hw_init_irq_fail(void)
@@ -600,9 +716,24 @@ static void case_module_roundtrip(void)
 		mock_fail("module_init returned %ld", ret);
 		return;
 	}
+	if (mock_hwrng_register_calls != 1 || !mock_hwrng_registered)
+		mock_fail("module_init did not register hwrng");
 	sunxi_ce_module_exit();
 	if (ce_cdev)
 		mock_fail("ce_cdev not cleared after module_exit");
+	if (mock_hwrng_unregister_calls != 1)
+		mock_fail("module_exit did not unregister hwrng");
+}
+
+static void case_module_hwrng_fail(void)
+{
+	mock_hwrng_register_fail = 1;
+	if (sunxi_ce_module_init() >= 0)
+		mock_fail("module_init should fail when hwrng registration fails");
+	if (ce_cdev)
+		mock_fail("ce_cdev left registered after hwrng failure");
+	if (mock_hwrng_registered)
+		mock_fail("hwrng marked registered after failure");
 }
 
 static void case_module_hw_fail(void)
@@ -650,6 +781,8 @@ int main(int argc, char **argv)
 	run_case("channel: request/free roundtrip", case_channel_roundtrip);
 	run_case("channel: invalid id is rejected for every crypto ioctl",
 		 case_invalid_channel_rejected);
+	run_case("channel: upper valid id is forwarded for every crypto ioctl",
+		 case_valid_channel_forwarded);
 
 	run_case("hw: init success maps once and exit unwinds",
 		 case_hw_init_success);
@@ -689,6 +822,8 @@ int main(int argc, char **argv)
 	run_case("module: init/exit roundtrip", case_module_roundtrip);
 	run_case("module: hw failure leaves nothing registered",
 		 case_module_hw_fail);
+	run_case("module: hwrng failure leaves nothing registered",
+		 case_module_hwrng_fail);
 	run_case("module: setup failure leaves nothing registered",
 		 case_module_setup_fail);
 

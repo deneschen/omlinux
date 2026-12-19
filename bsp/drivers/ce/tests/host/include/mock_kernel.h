@@ -54,7 +54,7 @@ typedef int irqreturn_t;
 /* ---------------------------------------------------------------- config */
 
 #define CONFIG_OF 1
-#define CONFIG_AW_HWRNG_DRIVER 0
+#define CONFIG_AW_HWRNG_DRIVER 1
 #define CONFIG_ARCH_SUN60IW2 1
 
 #ifndef IS_ENABLED
@@ -537,5 +537,9 @@ int do_rng_crypto(crypto_rng_req_ctx_t *req);
 int do_ecc_crypto(crypto_ecc_req_ctx_t *req);
 irqreturn_t sunxi_ce_irq_handler(int irq, void *dev_id);
 void ss_trng_dbl_ent_en(void);
+#if IS_ENABLED(CONFIG_AW_HWRNG_DRIVER)
+int sunxi_register_hwrng(sunxi_ce_cdev_t *ce_dev);
+void sunxi_unregister_hwrng(sunxi_ce_cdev_t *ce_dev);
+#endif
 
 #endif /* MOCK_KERNEL_H */
