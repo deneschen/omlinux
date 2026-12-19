@@ -28,8 +28,16 @@ struct pwm_fan_tach {
 	u8 pulses_per_revolution;
 };
 
+/* Values of the standard hwmon pwm1_enable attribute. */
+enum pwm_fan_enable_mode {
+	PWM_FAN_FULL_SPEED = 0,	/* no speed control, fan at full speed */
+	PWM_FAN_MANUAL = 1,	/* duty cycle set through pwm1 */
+	PWM_FAN_AUTO = 2,	/* duty cycle set by the thermal framework */
+};
+
 struct pwm_fan_ctx {
 	struct mutex lock;
+	enum pwm_fan_enable_mode enable_mode;
 	struct pwm_device *pwm;
 	struct pwm_state pwm_state;
 	struct regulator *reg_en;
@@ -50,7 +58,7 @@ struct pwm_fan_ctx {
 };
 
 static const u32 pwm_fan_channel_config_pwm[] = {
-	HWMON_PWM_INPUT,
+	HWMON_PWM_INPUT | HWMON_PWM_ENABLE,
 	0
 };
 
@@ -92,15 +100,17 @@ static void sample_timer(struct timer_list *t)
 	mod_timer(&ctx->rpm_timer, jiffies + HZ);
 }
 
+/* The caller holds ctx->lock. */
 static int  __set_pwm(struct pwm_fan_ctx *ctx, unsigned long pwm)
 {
 	unsigned long period;
 	int ret = 0;
 	struct pwm_state *state = &ctx->pwm_state;
 
-	mutex_lock(&ctx->lock);
+	lockdep_assert_held(&ctx->lock);
+
 	if (ctx->pwm_value == pwm)
-		goto exit_set_pwm_err;
+		return 0;
 
 	period = state->period;
 	state->duty_cycle = DIV_ROUND_UP(pwm * (period - 1), MAX_PWM);
@@ -113,20 +123,47 @@ static int  __set_pwm(struct pwm_fan_ctx *ctx, unsigned long pwm)
 	ret = pwm_apply_state(ctx->pwm, state);
 	if (!ret)
 		ctx->pwm_value = pwm;
-exit_set_pwm_err:
-	mutex_unlock(&ctx->lock);
 	return ret;
 }
 
-static void pwm_fan_update_state(struct pwm_fan_ctx *ctx, unsigned long pwm)
+static int set_pwm(struct pwm_fan_ctx *ctx, unsigned long pwm)
 {
-	int i;
+	int ret;
 
-	for (i = 0; i < ctx->pwm_fan_max_state; ++i)
-		if (pwm < ctx->pwm_fan_cooling_levels[i + 1])
-			break;
+	mutex_lock(&ctx->lock);
+	ret = __set_pwm(ctx, pwm);
+	mutex_unlock(&ctx->lock);
 
-	ctx->pwm_fan_state = i;
+	return ret;
+}
+
+/* The caller holds ctx->lock. */
+static int pwm_fan_set_enable_mode(struct pwm_fan_ctx *ctx, long mode)
+{
+	int ret;
+
+	switch (mode) {
+	case PWM_FAN_FULL_SPEED:
+		ret = __set_pwm(ctx, MAX_PWM);
+		break;
+	case PWM_FAN_MANUAL:
+		/* Keep the current duty cycle until pwm1 is written. */
+		ret = 0;
+		break;
+	case PWM_FAN_AUTO:
+		if (!ctx->cdev || !ctx->pwm_fan_cooling_levels)
+			return -EOPNOTSUPP;
+		/* Apply the last state that the thermal framework requested. */
+		ret = __set_pwm(ctx,
+				ctx->pwm_fan_cooling_levels[ctx->pwm_fan_state]);
+		break;
+	default:
+		return -EINVAL;
+	}
+
+	if (!ret)
+		ctx->enable_mode = mode;
+	return ret;
 }
 
 static int pwm_fan_write(struct device *dev, enum hwmon_sensor_types type,
@@ -135,15 +172,35 @@ static int pwm_fan_write(struct device *dev, enum hwmon_sensor_types type,
 	struct pwm_fan_ctx *ctx = dev_get_drvdata(dev);
 	int ret;
 
-	if (val < 0 || val > MAX_PWM)
-		return -EINVAL;
+	if (type != hwmon_pwm)
+		return -EOPNOTSUPP;
 
-	ret = __set_pwm(ctx, val);
-	if (ret)
-		return ret;
+	mutex_lock(&ctx->lock);
+	switch (attr) {
+	case hwmon_pwm_input:
+		if (val < 0 || val > MAX_PWM) {
+			ret = -EINVAL;
+			break;
+		}
+		/*
+		 * A written duty cycle switches the fan to manual control, so
+		 * the thermal framework no longer overrides it.  Write 2 to
+		 * pwm1_enable to return to automatic control.
+		 */
+		ret = __set_pwm(ctx, val);
+		if (!ret)
+			ctx->enable_mode = PWM_FAN_MANUAL;
+		break;
+	case hwmon_pwm_enable:
+		ret = pwm_fan_set_enable_mode(ctx, val);
+		break;
+	default:
+		ret = -EOPNOTSUPP;
+		break;
+	}
+	mutex_unlock(&ctx->lock);
 
-	pwm_fan_update_state(ctx, val);
-	return 0;
+	return ret;
 }
 
 static int pwm_fan_read(struct device *dev, enum hwmon_sensor_types type,
@@ -153,7 +210,10 @@ static int pwm_fan_read(struct device *dev, enum hwmon_sensor_types type,
 
 	switch (type) {
 	case hwmon_pwm:
-		*val = ctx->pwm_value;
+		if (attr == hwmon_pwm_enable)
+			*val = ctx->enable_mode;
+		else
+			*val = ctx->pwm_value;
 		return 0;
 
 	case hwmon_fan:
@@ -218,22 +278,30 @@ static int
 pwm_fan_set_cur_state(struct thermal_cooling_device *cdev, unsigned long state)
 {
 	struct pwm_fan_ctx *ctx = cdev->devdata;
-	int ret;
+	int ret = 0;
 
 	if (!ctx || (state > ctx->pwm_fan_max_state))
 		return -EINVAL;
 
+	mutex_lock(&ctx->lock);
 	if (state == ctx->pwm_fan_state)
-		return 0;
+		goto out;
 
-	ret = __set_pwm(ctx, ctx->pwm_fan_cooling_levels[state]);
-	if (ret) {
-		dev_err(&cdev->device, "Cannot set pwm!\n");
-		return ret;
+	/*
+	 * In manual and full-speed mode only record the requested state;
+	 * pwm1_enable = 2 applies it later.
+	 */
+	if (ctx->enable_mode == PWM_FAN_AUTO) {
+		ret = __set_pwm(ctx, ctx->pwm_fan_cooling_levels[state]);
+		if (ret) {
+			dev_err(&cdev->device, "Cannot set pwm!\n");
+			goto out;
+		}
 	}
 
 	ctx->pwm_fan_state = state;
-
+out:
+	mutex_unlock(&ctx->lock);
 	return ret;
 }
 
@@ -315,6 +383,7 @@ static int pwm_fan_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	mutex_init(&ctx->lock);
+	ctx->enable_mode = PWM_FAN_MANUAL;
 
 	ctx->pwm = devm_of_pwm_get(dev, dev->of_node, NULL);
 	if (IS_ERR(ctx->pwm))
@@ -353,7 +422,7 @@ static int pwm_fan_probe(struct platform_device *pdev)
 	}
 
 	/* Set duty cycle to maximum allowed and enable PWM output */
-	ret = __set_pwm(ctx, MAX_PWM);
+	ret = set_pwm(ctx, MAX_PWM);
 	if (ret) {
 		dev_err(dev, "Failed to configure PWM: %d\n", ret);
 		return ret;
@@ -450,6 +519,16 @@ static int pwm_fan_probe(struct platform_device *pdev)
 
 	ctx->pwm_fan_state = ctx->pwm_fan_max_state;
 	if (IS_ENABLED(CONFIG_THERMAL)) {
+		/*
+		 * With cooling levels the thermal framework drives the fan.
+		 * Select automatic mode before registering, because binding
+		 * the cooling device can already request a state.
+		 */
+		if (ctx->pwm_fan_cooling_levels) {
+			mutex_lock(&ctx->lock);
+			ctx->enable_mode = PWM_FAN_AUTO;
+			mutex_unlock(&ctx->lock);
+		}
 		cdev = devm_thermal_of_cooling_device_register(dev,
 			dev->of_node, "pwm-fan", ctx, &pwm_fan_cooling_ops);
 		if (IS_ERR(cdev)) {
@@ -459,7 +538,9 @@ static int pwm_fan_probe(struct platform_device *pdev)
 				ret);
 			return ret;
 		}
+		mutex_lock(&ctx->lock);
 		ctx->cdev = cdev;
+		mutex_unlock(&ctx->lock);
 	}
 
 	return 0;
