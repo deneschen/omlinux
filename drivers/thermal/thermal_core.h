@@ -111,6 +111,12 @@ struct thermal_instance {
 	struct list_head tz_node; /* node in tz->thermal_instances */
 	struct list_head cdev_node; /* node in cdev->thermal_instances */
 	unsigned int weight; /* The weight of the cooling device */
+	/*
+	 * step_wise, active trips with hysteresis only: set when the zone
+	 * reaches the trip temperature, cleared when it falls below
+	 * trip temperature - hysteresis.
+	 */
+	bool hyst_tripped;
 };
 
 #define to_thermal_zone(_dev) \

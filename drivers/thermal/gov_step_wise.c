@@ -116,6 +116,7 @@ static void update_passive_instance(struct thermal_zone_device *tz,
 static void thermal_zone_trip_update(struct thermal_zone_device *tz, int trip)
 {
 	int trip_temp;
+	int trip_hyst = 0;
 	enum thermal_trip_type trip_type;
 	enum thermal_trend trend;
 	struct thermal_instance *instance;
@@ -125,6 +126,18 @@ static void thermal_zone_trip_update(struct thermal_zone_device *tz, int trip)
 	tz->ops->get_trip_temp(tz, trip, &trip_temp);
 	tz->ops->get_trip_type(tz, trip, &trip_type);
 
+	/*
+	 * Active (fan) trips honour the trip hysteresis, as the thermal core
+	 * does since Linux 6.8: once the zone reaches the trip temperature,
+	 * the instance keeps throttling until the temperature falls below
+	 * trip temperature - hysteresis.  Without this a fan bound to a trip
+	 * starts and stops on every sensor reading near the trip temperature.
+	 * Passive trips keep the original behaviour.
+	 */
+	if (trip_type == THERMAL_TRIP_ACTIVE && tz->ops->get_trip_hyst &&
+	    (tz->ops->get_trip_hyst(tz, trip, &trip_hyst) || trip_hyst < 0))
+		trip_hyst = 0;
+
 	trend = get_tz_trend(tz, trip);
 
 	if (tz->temperature >= trip_temp) {
@@ -132,17 +145,28 @@ static void thermal_zone_trip_update(struct thermal_zone_device *tz, int trip)
 		trace_thermal_zone_trip(tz, trip, trip_type);
 	}
 
-	dev_dbg(&tz->device, "Trip%d[type=%d,temp=%d]:trend=%d,throttle=%d\n",
-				trip, trip_type, trip_temp, trend, throttle);
+	dev_dbg(&tz->device, "Trip%d[type=%d,temp=%d,hyst=%d]:trend=%d,throttle=%d\n",
+				trip, trip_type, trip_temp, trip_hyst, trend, throttle);
 
 	mutex_lock(&tz->lock);
 
 	list_for_each_entry(instance, &tz->thermal_instances, tz_node) {
+		bool instance_throttle = throttle;
+
 		if (instance->trip != trip)
 			continue;
 
+		if (trip_hyst) {
+			if (throttle)
+				instance->hyst_tripped = true;
+			else if (tz->temperature < trip_temp - trip_hyst)
+				instance->hyst_tripped = false;
+			instance_throttle = instance->hyst_tripped;
+		}
+
 		old_target = instance->target;
-		instance->target = get_target_state(instance, trend, throttle);
+		instance->target = get_target_state(instance, trend,
+						    instance_throttle);
 		dev_dbg(&instance->cdev->device, "old_target=%d, target=%d\n",
 					old_target, (int)instance->target);
 
